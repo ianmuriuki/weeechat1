@@ -12,7 +12,7 @@ const SCREEN_TYPES: Record<string, string[]> = {
   '/wee-requests': ['wee_request'],
   '/weee': ['weee', 'wee_link'],
   '/me': ['workout-done'],
-  '/chat/room': ['message'],
+  '/chat/room': ['message', 'weee', 'wee_link'],
 };
 
 // Registers this phone for push after sign in and opens the chat when a notification is tapped.

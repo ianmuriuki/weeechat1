@@ -10,6 +10,7 @@ import { supabase } from '../../lib/supabase';
 import { signOutAndUnregister } from '../../lib/push';
 import { WallpaperSetting } from '../../components/WallpaperSetting';
 import { ProfilePhoto } from '../../components/ProfilePhoto';
+import { VersionRow } from '../../components/VersionRow';
 import { StatusBarCover } from '../../components/StatusBarCover';
 import { PasswordField } from '../../components/PasswordField';
 import { Icon } from '../../lib/icons';
@@ -307,7 +308,7 @@ export default function Settings() {
 
       <Text style={label}>About</Text>
       <Text style={{ color: c.text, fontSize: fontSize.body, fontFamily: font.semibold }}>Weeez</Text>
-      <Text style={note}>{'Version ' + (Constants.expoConfig?.version ?? '1.0.0')}</Text>
+      <VersionRow version={Constants.expoConfig?.version ?? '1.0.0'} note={note} />
       <Text style={note}>Only approved members can open this chat. Messages are protected in transit, and the Supabase project administrator can read them in the database.</Text>
     </ScrollView>
     <StatusBarCover />

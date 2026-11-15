@@ -3,7 +3,7 @@ import { Platform, Pressable, Text, View } from 'react-native';
 import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, type IconName } from '../../lib/icons';
-import { useUnread } from '../../lib/unread';
+import { useInbox } from '../../lib/inbox';
 import { useWeeLink } from '../../lib/weeLink';
 import { useTheme } from '../../hooks/useTheme';
 import { font } from '../../theme/type';
@@ -20,7 +20,8 @@ export function NavPill() {
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
   const router = useRouter();
-  const { unread } = useUnread();
+  const { conversations } = useInbox();
+  const unread = conversations.reduce((n, conv) => n + conv.unread, 0);
   const { requests } = useWeeLink();
   const [ring, setRing] = useState(-1);
 

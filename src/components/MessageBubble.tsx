@@ -267,6 +267,16 @@ export function MessageBubble({
       ) : (
         <ImageContent message={message} media={media} onOpen={onOpen} onLongPress={onLongPress} />
       ))}
+      {!deleted && !!message.meta?.wq && (
+        <View style={{ flexDirection: 'row', borderRadius: 7, overflow: 'hidden', backgroundColor: c.overlaySoft, marginBottom: 4, marginHorizontal: -2 }}>
+          <View style={{ width: 4, backgroundColor: c.accent }} />
+          <View style={{ flexShrink: 1, paddingVertical: 5, paddingHorizontal: 8 }}>
+            <Text numberOfLines={1} style={{ color: c.accent, fontSize: 12, fontFamily: font.semibold }}>Question of the day</Text>
+            <Text numberOfLines={2} style={{ color: c.textSecondary, fontSize: 13, fontFamily: font.regular }}>{message.meta.wq}</Text>
+            {!!message.meta.wa && <Text numberOfLines={3} style={{ color: c.text, fontSize: 13, fontFamily: font.medium, marginTop: 2 }}>{(message.meta.wn ? message.meta.wn + ': ' : '') + message.meta.wa}</Text>}
+          </View>
+        </View>
+      )}
       {gif && <GifContent gif={gif} sticker={sticker} pending={!!message.pending} onLongPress={onLongPress} />}
       {!deleted && message.kind === 'file' && <FileContent message={message} media={media} onOpen={onOpen} onLongPress={onLongPress} />}
       {!deleted && message.kind === 'voice' && <VoiceContent message={message} media={media} mine={mine} senderName={senderName} senderAvatar={senderAvatar} onLongPress={onLongPress} />}

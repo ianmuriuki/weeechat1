@@ -17,7 +17,6 @@ import { useCall } from '../lib/call';
 import { clearNotifications } from '../lib/push';
 import { enqueueText, flushOutbox, onOutbox, queuedFor, queuedToMessage } from '../lib/outbox';
 import { readCache, writeCache } from '../lib/cache';
-import { useInbox } from '../lib/inbox';
 import { Icon } from '../lib/icons';
 import { WeeChatButton } from '../components/weee/WeeChatButton';
 import { Avatar, IconButton } from '../components/Primitives';
@@ -1090,7 +1089,7 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
                   mine={mine}
                   firstOfGroup={firstOfGroup || showUnread}
                   wide={wide}
-                  onRetry={() => (item.local ? sendPicked(item.local.picked, item) : (item.kind === 'gif' || item.kind === 'sticker') && item.meta ? sendGif({ kind: item.kind as 'gif' | 'sticker', url: item.meta.u, w: item.meta.w, h: item.meta.h }, item) : send(item))}
+                  onRetry={() => (item.local ? sendPicked(item.local.picked, item) : (item.kind === 'gif' || item.kind === 'sticker') && item.meta ? sendGif({ kind: item.kind as 'gif' | 'sticker', url: item.meta.u ?? '', w: item.meta.w ?? 200, h: item.meta.h ?? 200 }, item) : send(item))}
                   onOpen={() => openMedia(item)}
                   onLink={openLink}
                   onLongPress={() => {

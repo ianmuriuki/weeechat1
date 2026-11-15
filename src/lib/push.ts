@@ -81,6 +81,24 @@ export async function clearMessageNotificationsExcept(unreadConversationIds: str
   } catch {}
 }
 
+// Lists what the notification tray holds, for the check in Settings.
+export async function describeTray(): Promise<string> {
+  if (!canPush()) return 'Notifications are not available here.';
+  try {
+    const N = await loadNotifications();
+    const shown = await N.getPresentedNotificationsAsync();
+    if (!shown.length) return 'The tray holds no notifications from this app.';
+    return shown
+      .map((n) => {
+        const d = n.request.content.data as { type?: string; conversationId?: string } | undefined;
+        return (n.request.content.title ?? 'No title') + ': type ' + (d?.type ?? 'none') + ', chat ' + (d?.conversationId ? d.conversationId.slice(0, 6) : 'none');
+      })
+      .join('\n');
+  } catch {
+    return 'Could not read the tray.';
+  }
+}
+
 let handlerSet = false;
 async function initHandler() {
   if (handlerSet) return;

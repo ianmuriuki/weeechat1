@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '../../lib/session';
 import type { WeeLink } from '../../lib/weeLink';
 import { supabase } from '../../lib/supabase';
+import { sendChatMessage } from '../../lib/outbox';
 import { Icon } from '../../lib/icons';
 import { useKeyboardHeight } from '../../hooks/useKeyboardHeight';
 import { Avatar, IconButton } from '../Primitives';
@@ -185,6 +186,9 @@ export function WeeePage({ link }: { link: WeeLink }) {
   const habits = HABITS.map((h) => ({ ...h, done: data.habitsDone.has(h.key) }));
   const startDate = data.togetherSince;
   const [answer, setAnswer] = useState('');
+  const [replyOpen, setReplyOpen] = useState(false);
+  const [replyText, setReplyText] = useState('');
+  const [replySent, setReplySent] = useState(false);
   const [sheet, setSheet] = useState<null | 'plan' | 'move' | 'date'>(null);
   const workout = useWorkoutSession((done, kind) => {
     data.addMove(todayKey, kind, done);
@@ -288,6 +292,15 @@ export function WeeePage({ link }: { link: WeeLink }) {
     if (!body) return;
     const err = await data.saveAnswer(todayKey, question, body);
     if (!err) setAnswer('');
+  }
+  async function sendWeeReply() {
+    const body = replyText.trim();
+    const theirs = data.answers.partner;
+    if (!body || !theirs || !uid) return;
+    await sendChatMessage({ userId: uid, conversationId: link.conversation_id, body, meta: { wq: question, wa: theirs.body, wn: partnerName } });
+    setReplyText('');
+    setReplyOpen(false);
+    setReplySent(true);
   }
   function workoutMinutes(): number | null {
     const raw = mCustom.trim();
@@ -694,6 +707,33 @@ export function WeeePage({ link }: { link: WeeLink }) {
               <Text style={{ color: w.ink + '99', fontSize: 12, fontFamily: font.semibold }}>{partnerName}</Text>
               <Text style={{ color: w.ink, fontSize: 15, fontFamily: font.regular }}>{data.answers.partner.body}</Text>
             </View>
+            {replySent && <Text style={{ color: w.ink + '99', fontSize: 12, fontFamily: font.regular }}>{'Sent to your chat with ' + partnerName + '.'}</Text>}
+            {replyOpen ? (
+              <View style={{ gap: 10 }}>
+                <TextInput
+                  accessibilityLabel={'Reply to ' + partnerName + ' in chat'}
+                  multiline
+                  autoFocus
+                  placeholder={'Reply to ' + partnerName}
+                  placeholderTextColor={w.ink + '8c'}
+                  value={replyText}
+                  onChangeText={setReplyText}
+                  style={{ minHeight: 64, padding: 14, borderRadius: 22, backgroundColor: w.ink + '0d', borderWidth: 1, borderColor: w.ink + '14', color: w.ink, fontFamily: font.regular, fontSize: 15, textAlignVertical: 'top' }}
+                />
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <Pressable accessibilityRole="button" onPress={sendWeeReply} style={[pillBtn(w.rose), { opacity: replyText.trim() ? 1 : 0.5 }]}>
+                    <Text style={{ color: BLOCK_INK, fontSize: 14, fontFamily: font.semibold }}>Send to chat</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" onPress={() => { setReplyOpen(false); setReplyText(''); }} style={pillBtn('transparent')}>
+                    <Text style={{ color: w.ink, fontSize: 14, fontFamily: font.medium }}>Cancel</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
+              <Pressable accessibilityRole="button" onPress={() => setReplyOpen(true)} style={[pillBtn(w.rose), { alignSelf: 'flex-start' }]}>
+                <Text style={{ color: BLOCK_INK, fontSize: 14, fontFamily: font.semibold }}>Reply in chat</Text>
+              </Pressable>
+            )}
           </View>
         ) : (
           <View style={{ minHeight: 100, marginTop: 18, borderRadius: 22, alignItems: 'center', justifyContent: 'center', gap: 4, backgroundColor: w.rose + '40' }}>

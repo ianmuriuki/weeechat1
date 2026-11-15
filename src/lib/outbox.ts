@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from './supabase';
-import { MESSAGE_COLS, type Message } from './chat';
+import { MESSAGE_COLS, type Message, type MessageMeta } from './chat';
 
 // Text messages are saved on the phone first and sent when there is a connection. They survive closing the app.
 export type QueuedText = {
@@ -11,7 +11,7 @@ export type QueuedText = {
   reply_to: string | null;
   created_at: string;
   kind?: 'text' | 'gif' | 'sticker';
-  meta?: { u: string; w: number; h: number } | null;
+  meta?: MessageMeta | null;
 };
 
 export type OutboxEvent =
@@ -58,6 +58,30 @@ export async function enqueueText(uid: string, q: QueuedText) {
   if (arr.some((x) => x.client_id === q.client_id)) return;
   arr.push(q);
   persist(uid, arr);
+}
+
+function newId(): string {
+  const g: any = globalThis;
+  if (g.crypto?.randomUUID) return g.crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
+    const r = (Math.random() * 16) | 0;
+    return (ch === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+
+// A message written from outside the chat screen, for example a reply to a Wee question.
+export async function sendChatMessage(a: { userId: string; conversationId: string; body: string; meta?: MessageMeta | null }) {
+  await enqueueText(a.userId, {
+    client_id: newId(),
+    conversation_id: a.conversationId,
+    sender_id: a.userId,
+    body: a.body,
+    reply_to: null,
+    created_at: new Date().toISOString(),
+    kind: 'text',
+    meta: a.meta ?? null,
+  });
+  void flushOutbox(a.userId);
 }
 
 export async function queuedFor(uid: string, conversationId: string) {
