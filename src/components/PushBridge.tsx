@@ -5,6 +5,8 @@ import type { NotificationResponse } from 'expo-notifications';
 import { useSession } from '../lib/session';
 import { canPush, clearNotifications, loadNotifications, registerForPush } from '../lib/push';
 import { requestCallAction } from '../lib/callAction';
+import { markRead } from '../lib/chat';
+import { sendChatMessage } from '../lib/outbox';
 
 const SCREEN_TYPES: Record<string, string[]> = {
   '/admin': ['signup'],
@@ -58,11 +60,21 @@ export function PushBridge() {
       if (!alive) return;
       const open = (resp: NotificationResponse) => {
         const act = resp.actionIdentifier;
-        if (act !== N.DEFAULT_ACTION_IDENTIFIER && act !== 'accept' && act !== 'decline') return;
+        if (act !== N.DEFAULT_ACTION_IDENTIFIER && act !== 'accept' && act !== 'decline' && act !== 'reply' && act !== 'read') return;
         const id = resp.notification.request.identifier;
-        if (handled.current === id) return;
-        handled.current = id;
+        if (handled.current === id + act) return;
+        handled.current = id + act;
         const data = resp.notification.request.content.data as { type?: string; callId?: string; conversationId?: string } | undefined;
+        if (act === 'reply' || act === 'read') {
+          // Answered from the notification itself, without opening the app.
+          if (data?.type === 'message' && data.conversationId && uid) {
+            const text = act === 'reply' ? ((resp as { userText?: string }).userText ?? '').trim() : '';
+            if (text) void sendChatMessage({ userId: uid, conversationId: data.conversationId, body: text });
+            void markRead(data.conversationId);
+            void N.dismissNotificationAsync(id);
+          }
+          return;
+        }
         if (data?.type === 'call') {
           if (act === 'accept' || act === 'decline') {
             requestCallAction(act, data.callId ?? null);

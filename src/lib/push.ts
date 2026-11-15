@@ -129,6 +129,10 @@ export async function registerForPush(): Promise<string | null> {
       { identifier: 'decline', buttonTitle: 'Decline', options: { opensAppToForeground: true } },
       { identifier: 'accept', buttonTitle: 'Answer', options: { opensAppToForeground: true } },
     ]);
+    await N.setNotificationCategoryAsync('message', [
+      { identifier: 'reply', buttonTitle: 'Reply', textInput: { submitButtonTitle: 'Send', placeholder: 'Reply' }, options: { opensAppToForeground: false } },
+      { identifier: 'read', buttonTitle: 'Mark as read', options: { opensAppToForeground: false } },
+    ]);
     const cur = await N.getPermissionsAsync();
     let granted = cur.granted;
     if (!granted && cur.canAskAgain) granted = (await N.requestPermissionsAsync()).granted;
