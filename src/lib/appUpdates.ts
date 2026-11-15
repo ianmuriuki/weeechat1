@@ -3,36 +3,39 @@ import { AppState } from 'react-native';
 import * as Updates from 'expo-updates';
 
 const COOLDOWN_MS = 5 * 60 * 1000;
-const LAUNCH_WINDOW_MS = 20 * 1000;
+const SETTLE_MS = 20 * 1000;
 
-// Looks for a published update when the app opens and every time it returns to the foreground.
-// Right after launch a found update is applied at once. Later it is only downloaded and applies on the next
-// launch, so the app never reloads while someone is typing a message.
+// Looks for a published update when the app opens and every time you come back to it.
+// If one is found within a few seconds of you arriving it is applied at once. If it arrives later it is kept
+// ready and applied the next time you come back, so the app never restarts while you are typing.
 export function useAppUpdates() {
   const last = useRef(0);
+  const ready = useRef(false);
   useEffect(() => {
     if (__DEV__ || !Updates.isEnabled) return;
-    let alive = true;
-    const started = Date.now();
-    const run = async () => {
-      if (Date.now() - last.current < COOLDOWN_MS) return;
-      last.current = Date.now();
+    let activeSince = Date.now();
+    const arrive = async () => {
+      activeSince = Date.now();
       try {
+        if (ready.current) {
+          await Updates.reloadAsync();
+          return;
+        }
+        if (Date.now() - last.current < COOLDOWN_MS) return;
+        last.current = Date.now();
         const check = await Updates.checkForUpdateAsync();
         if (!check.isAvailable) return;
         await Updates.fetchUpdateAsync();
-        if (alive && Date.now() - started < LAUNCH_WINDOW_MS) await Updates.reloadAsync();
+        if (Date.now() - activeSince < SETTLE_MS) await Updates.reloadAsync();
+        else ready.current = true;
       } catch {
         // No network or no update server: the app keeps running the version it has.
       }
     };
-    void run();
+    void arrive();
     const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'active') void run();
+      if (s === 'active') void arrive();
     });
-    return () => {
-      alive = false;
-      sub.remove();
-    };
+    return () => sub.remove();
   }, []);
 }

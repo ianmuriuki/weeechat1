@@ -17,6 +17,7 @@ import { useCall } from '../lib/call';
 import { clearNotifications } from '../lib/push';
 import { enqueueText, flushOutbox, onOutbox, queuedFor, queuedToMessage } from '../lib/outbox';
 import { readCache, writeCache } from '../lib/cache';
+import { useInbox } from '../lib/inbox';
 import { Icon } from '../lib/icons';
 import { WeeChatButton } from '../components/weee/WeeChatButton';
 import { Avatar, IconButton } from '../components/Primitives';
@@ -99,6 +100,9 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [pinnedExtra, setPinnedExtra] = useState<Message | null>(null);
+  const inbox = useInbox();
+  const inboxRef = useRef(inbox.conversations);
+  inboxRef.current = inbox.conversations;
   const kb = useKeyboardHeight();
   const [searchOpen, setSearchOpen] = useState(false);
   const [highlightId, setHighlightId] = useState<string | null>(null);
@@ -223,32 +227,47 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
           }
           return Array.from(map.values()).sort((a, b) => b.created_at.localeCompare(a.created_at));
         };
+        // The chat list already knows the newest message and who this is, so show them straight away.
+        const known = inboxRef.current.find((x) => x.id === id);
+        const lastKnown = known?.last && !known.last.deleted_at ? [known.last] : [];
         if (cached) {
           memberIdsRef.current = cached.profiles.map((p) => p.id);
-          setMessages((prev) => combine(cached.messages, prev));
+          setMessages((prev) => combine([...cached.messages, ...lastKnown], prev));
           setProfiles(cached.profiles);
           setLoading(false);
-        } else if (waiting.length) {
-          setMessages((prev) => combine([], prev));
+        } else if (waiting.length || lastKnown.length) {
+          setMessages((prev) => combine(lastKnown, prev));
+          if (known?.other && known.kind === 'direct') setProfiles([known.other]);
+          setLoading(false);
         }
         try {
-          const [msgs, membersResult, reacts] = await Promise.all([
-            fetchMessages(id),
-            supabase.from('conversation_members').select('user_id').eq('conversation_id', id),
-            fetchReactions(id),
-          ]);
-          if (membersResult.error) throw membersResult.error;
-          const memberIds = [...new Set([userId, ...(membersResult.data ?? []).map((member) => member.user_id)])];
-          memberIdsRef.current = memberIds;
-          const { data: profs, error: profilesError } = await supabase
-            .from('profiles')
-            .select('id, username, display_name, status_text, avatar_path, last_seen_at')
-            .in('id', memberIds);
-          if (profilesError) throw profilesError;
+          // Everything is asked for at once, and the messages are shown the moment they arrive.
+          const messagesP = fetchMessages(id).then((msgs) => {
+            if (!cancelled) {
+              setMessages((prev) => combine(msgs, prev));
+              setLoading(false);
+            }
+            return msgs;
+          });
+          const reactionsP = fetchReactions(id)
+            .then((reacts) => {
+              if (!cancelled) setReactions(reacts);
+            })
+            .catch(() => {});
+          const peopleP = (async () => {
+            const membersResult = await supabase.from('conversation_members').select('user_id').eq('conversation_id', id);
+            if (membersResult.error) throw membersResult.error;
+            const memberIds = [...new Set([userId, ...(membersResult.data ?? []).map((member) => member.user_id)])];
+            memberIdsRef.current = memberIds;
+            const { data: profs, error: profilesError } = await supabase
+              .from('profiles')
+              .select('id, username, display_name, status_text, avatar_path, last_seen_at')
+              .in('id', memberIds);
+            if (profilesError) throw profilesError;
+            if (!cancelled) setProfiles((profs ?? []) as Profile[]);
+          })();
+          await Promise.all([messagesP, reactionsP, peopleP]);
           if (cancelled) return;
-          setMessages((prev) => combine(msgs, prev));
-          setProfiles((profs ?? []) as Profile[]);
-          setReactions(reacts);
         } catch (e) {
           // Offline with a saved copy: stay open on it. The connection will catch up by itself.
           if (!cached) throw e;
