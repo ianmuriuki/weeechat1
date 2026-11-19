@@ -516,8 +516,9 @@ export function WeeePage({ link }: { link: WeeLink }) {
                     </View>
                   </View>
                 ) : (
-                  <Pressable accessibilityRole="button" onPress={() => setCiOpen(true)} style={{ minHeight: 36, justifyContent: 'center' }}>
-                    <Text style={{ color: w.ink, fontSize: 13, fontFamily: font.semibold, textDecorationLine: 'underline' }}>Reply in chat</Text>
+                  <Pressable accessibilityRole="button" onPress={() => setCiOpen(true)} style={[pillBtn(w.ink + '14'), { minHeight: 38, alignSelf: 'flex-start', paddingHorizontal: 14 }]}>
+                    <Icon name="reply" size={16} color={w.ink} />
+                    <Text style={{ color: w.ink, fontSize: 13, fontFamily: font.semibold }}>Reply in chat</Text>
                   </Pressable>
                 )}
               </View>
@@ -1033,8 +1034,8 @@ export function WeeePage({ link }: { link: WeeLink }) {
           <Pressable accessibilityRole="button" onPress={startWorkout} style={[pillBtn(w.ink), { minHeight: 52 }]}>
             <Text style={{ color: w.paper, fontSize: 16, fontFamily: font.semibold }}>Start workout</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" onPress={logWorkout} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ color: w.ink, fontSize: 14, fontFamily: font.semibold, textDecorationLine: 'underline' }}>Log without the timer</Text>
+          <Pressable accessibilityRole="button" onPress={logWorkout} style={[pillBtn(w.ink + '14'), { minHeight: 48 }]}>
+            <Text style={{ color: w.ink, fontSize: 14, fontFamily: font.semibold }}>Log without the timer</Text>
           </Pressable>
         </WeeeSheet>
       )}

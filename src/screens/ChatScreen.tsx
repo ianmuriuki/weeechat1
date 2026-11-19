@@ -29,6 +29,7 @@ import { TypingDots } from '../components/TypingDots';
 import { ChatWallpaper } from '../components/ChatWallpaper';
 import { MessageMenu } from '../components/MessageMenu';
 import { MediaPanel } from '../components/MediaPanel';
+import { CameraSheet } from '../components/CameraSheet';
 import type { GifPick } from '../lib/giphy';
 import { VoiceRecorder } from '../components/VoiceRecorder';
 import { ChatSearch } from '../components/ChatSearch';
@@ -97,6 +98,7 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
   const [menuMsg, setMenuMsg] = useState<Message | null>(null);
   const [info, setInfo] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [camSheet, setCamSheet] = useState(false);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [pinnedExtra, setPinnedExtra] = useState<Message | null>(null);
   const inbox = useInbox();
@@ -994,7 +996,7 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
           onPress={() => void jumpTo(pinnedMsg)}
           style={{ minHeight: 44, paddingLeft: space[4], paddingRight: 60, paddingVertical: space[2], flexDirection: 'row', alignItems: 'center', gap: space[2], backgroundColor: c.surface, borderBottomWidth: 1, borderBottomColor: c.divider }}
         >
-          <Text style={{ fontSize: 14 }}>📌</Text>
+          <Icon name="pin" filled size={18} color={c.textSecondary} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ color: c.primary, fontSize: 10, fontFamily: font.semibold, letterSpacing: 0.4, textTransform: 'uppercase' }}>Pinned message</Text>
             <Text numberOfLines={1} style={{ color: c.text, fontSize: fontSize.label, fontFamily: font.regular }}>{snippet(pinnedMsg)}</Text>
@@ -1203,7 +1205,7 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
           }}
         />
         {!editing && <IconButton icon="paperclip" label="Add attachment" onPress={() => setSheet(true)} />}
-        {!canSend && !editing && <IconButton icon="camera" label="Take a photo" onPress={() => attach('camera')} />}
+        {!canSend && !editing && <IconButton icon="camera" label="Camera or gallery" onPress={() => setCamSheet(true)} />}
         {!canSend && !editing && <VoiceRecorder onRecorded={(p) => sendPicked(p)} onHint={setInfo} />}
         {canSend && <Pressable
           accessibilityRole="button"
@@ -1227,7 +1229,7 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
         <ChatSearch convId={convId} userId={userId} partnerName={partnerName} onClose={() => setSearchOpen(false)} onJump={jumpTo} />
       )}
 
-      {emojiOpen && <MediaPanel onEmoji={insertEmoji} onGif={(g) => void sendGif(g)} />}
+      {emojiOpen && <MediaPanel onEmoji={insertEmoji} onGif={(g) => void sendGif(g)} onKeyboard={toggleEmoji} />}
 
       <MessageMenu
         message={menuMsg}
@@ -1274,6 +1276,7 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
         }}
       />
       <AttachmentSheet visible={sheet} onClose={() => setSheet(false)} onPick={attach} />
+      <CameraSheet visible={camSheet} onClose={() => setCamSheet(false)} onPick={(source) => { setCamSheet(false); void attach(source); }} />
       {pendingPicks.length > 0 && (
         <SendPreview
           key={pendingPicks.map((p) => p.uri).join('|')}

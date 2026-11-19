@@ -155,7 +155,7 @@ function ChatList({ userId }: { userId: string }) {
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[2] }}>
                     <View style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                       <Text numberOfLines={1} style={{ flexShrink: 1, color: c.text, fontSize: 15, fontFamily: font.semibold }}>{name}</Text>
-                      {!!conversation.pinned_at && <Text accessibilityLabel="Pinned" style={{ fontSize: 12 }}>📌</Text>}
+                      {!!conversation.pinned_at && <View accessibilityLabel="Pinned"><Icon name="pin" filled size={16} color={c.textSecondary} /></View>}
                     </View>
                     {conversation.last && <Text style={{ color: conversation.unread > 0 ? c.primary : c.textSecondary, fontSize: fontSize.meta, fontFamily: font.regular }}>{shortWhen(conversation.last.created_at)}</Text>}
                   </View>

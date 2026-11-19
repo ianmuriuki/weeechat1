@@ -1,4 +1,4 @@
-import Svg, { Path, Circle, Rect } from 'react-native-svg';
+import Svg, { G, Path, Circle, Rect } from 'react-native-svg';
 
 type Shape =
   | ['p', string]
@@ -48,7 +48,7 @@ const shapes = {
   flag: [p('M5 21V4m0 1h11l-2 4 2 4H5')],
   paperclip: [p('m20 11-8 8a5 5 0 0 1-7-7l9-9a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8')],
   phone: [p('M8 3 5 4.5C3 5.5 6 13 11 18s9 3 9.5 1l.5-3-5-2-2 2c-2-1-5-4-6-6l2-2z')],
-  pin: [p('m14 4 6 6-3 1-4 4-1 5-2-5-5-2 4-4 1-3z'), p('m9 15-5 5')],
+  pin: [p('M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z')],
   play: [p('m9 7 9 5-9 5z')],
   readCheck: [p('m3 12 4 4L14 7'), p('m10 15 2 2 9-10')],
   refresh: [p('M20 7v5h-5'), p('M19 12a7 7 0 1 0-2 5')],
@@ -57,6 +57,8 @@ const shapes = {
   send: [p('m3 4 18 8-18 8 3-8z'), p('M6 12h15')],
   settings: [c(12, 12, 3), p('M19 14.5l2 1.5-2 3-2.5-1a8 8 0 0 1-2.5 1.5L13.5 22h-3L10 19.5A8 8 0 0 1 7.5 18L5 19l-2-3 2-1.5a8 8 0 0 1 0-3L3 10l2-3 2.5 1A8 8 0 0 1 10 6.5L10.5 4h3l.5 2.5A8 8 0 0 1 16.5 8L19 7l2 3-2 1.5a8 8 0 0 1 0 3Z')],
   speaker: [p('M5 10v4h4l5 4V6l-5 4z'), p('M17 9a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12')],
+  sticker: [p('M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7l-7 7H6a2 2 0 0 1-2-2z'), p('M20 13h-5a2 2 0 0 0-2 2v5')],
+  keyboard: [r(2, 6, 20, 12, 2), p('M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10')],
   star: [p('m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z')],
   sun: [c(12, 12, 4), p('M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4')],
   trash: [p('M5 7h14m-9-3h4l1 3M7 7l1 14h8l1-14M10 11v6m4-6v6')],
@@ -67,14 +69,16 @@ const shapes = {
 export type IconName = keyof typeof shapes;
 export const iconNames = Object.keys(shapes) as IconName[];
 
-export function Icon({ name, size = 24, color }: { name: IconName; size?: number; color: string }) {
+export function Icon({ name, size = 24, color, filled }: { name: IconName; size?: number; color: string; filled?: boolean }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
-      {shapes[name].map((s, i) =>
-        s[0] === 'p' ? <Path key={i} d={s[1]} />
-        : s[0] === 'c' ? <Circle key={i} cx={s[1]} cy={s[2]} r={s[3]} />
-        : <Rect key={i} x={s[1]} y={s[2]} width={s[3]} height={s[4]} rx={s[5]} />,
-      )}
+      <G transform={name === 'pin' ? 'rotate(40 12 12)' : undefined} fill={filled ? color : 'none'}>
+        {shapes[name].map((s, i) =>
+          s[0] === 'p' ? <Path key={i} d={s[1]} />
+          : s[0] === 'c' ? <Circle key={i} cx={s[1]} cy={s[2]} r={s[3]} />
+          : <Rect key={i} x={s[1]} y={s[2]} width={s[3]} height={s[4]} rx={s[5]} />,
+        )}
+      </G>
     </Svg>
   );
 }

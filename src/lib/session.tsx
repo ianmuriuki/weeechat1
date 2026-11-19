@@ -1,4 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AppState } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 
@@ -31,9 +33,48 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setProfile(null);
       return;
     }
-    const { data } = await supabase.from('profiles').select('display_name, avatar_path, status, is_admin').eq('id', uid).maybeSingle();
+    // A failed read is retried, and the last good profile is kept on the phone, so a bad connection
+    // never turns an admin into a normal member.
+    const storeKey = 'weeez.profile.' + uid;
+    let data: unknown = null;
+    let failed = true;
+    for (let attempt = 0; attempt < 3 && failed; attempt++) {
+      const res = await supabase.from('profiles').select('display_name, avatar_path, status, is_admin').eq('id', uid).maybeSingle();
+      if (!res.error) {
+        data = res.data;
+        failed = false;
+      } else if (attempt < 2) {
+        await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+      }
+    }
+    if (failed) {
+      try {
+        const saved = await AsyncStorage.getItem(storeKey);
+        if (saved) {
+          setProfile(JSON.parse(saved) as OwnProfile);
+          return;
+        }
+      } catch {}
+      setProfile(null);
+      return;
+    }
+    if (data) {
+      try {
+        await AsyncStorage.setItem(storeKey, JSON.stringify(data));
+      } catch {}
+    }
     setProfile((data as OwnProfile | null) ?? null);
   }, [uid]);
+
+  // If the profile could not be read at all, try again when the app comes back to the front.
+  const profileRef = useRef<OwnProfile | null | undefined>(undefined);
+  profileRef.current = profile;
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && uid && profileRef.current === null) void refreshProfile();
+    });
+    return () => sub.remove();
+  }, [uid, refreshProfile]);
 
   useEffect(() => {
     if (!uid) return;
