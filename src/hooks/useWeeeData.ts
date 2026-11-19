@@ -6,21 +6,22 @@ import type { Mood } from '../components/weee/MoodFace';
 
 export type Cat = 'other' | 'date' | 'errand' | 'workout' | 'study' | 'trip';
 export type Who = 'us' | 'me' | 'you';
-export type Plan = { id: string; title: string; time: string; day: string; who: Who; cat: Cat };
-export type Task = { id: string; title: string; owner: 'mine' | 'yours' | 'ours'; priv: boolean; done: boolean; doneByMe: boolean };
+export type Plan = { id: string; title: string; time: string; day: string; who: Who; cat: Cat; createdByMe: boolean; done: boolean; marks: string[]; needs: string[] };
+export type Task = { id: string; title: string; owner: 'mine' | 'yours' | 'ours'; priv: boolean; done: boolean; doneByMe: boolean; createdByMe: boolean; marks: string[]; needs: string[] };
 export type Checkin = { mood: Mood; energy: string; note: string };
 export type Answer = { user_id: string; day: string; question: string; body: string };
 
-type PlanRow = { id: string; created_by: string; title: string; plan_time: string; plan_day: string; who: 'both' | 'creator' | 'partner'; cat: Cat };
+type PlanRow = { id: string; created_by: string; title: string; plan_time: string; plan_day: string; who: 'both' | 'creator' | 'partner'; cat: Cat; done_at: string | null };
 type TaskRow = { id: string; created_by: string; title: string; assignee: 'creator' | 'partner' | 'both'; is_private: boolean; done_by: string | null; done_at: string | null; created_at: string };
 type CheckinRow = { user_id: string; day: string; mood: Mood; energy: string; note: string };
 type MoveRow = { id: string; user_id: string; day: string; move_type: string; minutes: number };
+type MarkRow = { item_kind: 'plan' | 'task'; item_id: string; user_id: string };
 
 const NUDGE_MS = 10 * 60 * 1000;
 const SAVE_ERROR = "Couldn't save that. Check your connection and try again.";
-const PLAN_COLS = 'id, created_by, title, plan_time, plan_day, who, cat';
+const PLAN_COLS = 'id, created_by, title, plan_time, plan_day, who, cat, done_at';
 const TASK_COLS = 'id, created_by, title, assignee, is_private, done_by, done_at, created_at';
-const TABLES = ['weee_plans', 'weee_tasks', 'weee_checkins', 'weee_moves', 'me_habits', 'weee_answers', 'weee_settings', 'weee_nudges'];
+const TABLES = ['weee_plans', 'weee_tasks', 'weee_checkins', 'weee_moves', 'me_habits', 'weee_answers', 'weee_settings', 'weee_nudges', 'weee_marks'];
 
 function parseDay(key: string) {
   const [y, m, d] = key.split('-').map(Number);
@@ -28,13 +29,14 @@ function parseDay(key: string) {
 }
 
 // All shared state for the Wee page. cid is the conversation of the active Wee link. from and to are the first and last day of the week on screen, today is the device date.
-export function useWeeeData(uid: string, from: string, to: string, today: string, cid: string | null) {
+export function useWeeeData(uid: string, from: string, to: string, today: string, cid: string | null, partnerId = '') {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [planRows, setPlanRows] = useState<PlanRow[]>([]);
   const [taskRows, setTaskRows] = useState<TaskRow[]>([]);
   const [checkinRows, setCheckinRows] = useState<CheckinRow[]>([]);
   const [moveRows, setMoveRows] = useState<MoveRow[]>([]);
+  const [markRows, setMarkRows] = useState<MarkRow[]>([]);
   const [habitKeys, setHabitKeys] = useState<string[]>([]);
   const [answerRows, setAnswerRows] = useState<Answer[]>([]);
   const [togetherDay, setTogetherDay] = useState<string | null>(null);
@@ -54,7 +56,7 @@ export function useWeeeData(uid: string, from: string, to: string, today: string
 
   async function loadPlans() {
     if (!cid) return;
-    const { data, error: e } = await supabase.from('weee_plans').select(PLAN_COLS).eq('conversation_id', cid).gte('plan_day', from).lte('plan_day', to).order('plan_time');
+    const { data, error: e } = await supabase.from('weee_plans').select(PLAN_COLS).eq('conversation_id', cid).order('plan_day').order('plan_time').limit(500);
     if (!e) setPlanRows((data ?? []) as PlanRow[]);
   }
   async function loadTasks() {
@@ -71,6 +73,11 @@ export function useWeeeData(uid: string, from: string, to: string, today: string
     if (!cid) return;
     const { data, error: e } = await supabase.from('weee_moves').select('id, user_id, day, move_type, minutes').eq('conversation_id', cid).gte('day', from).lte('day', to);
     if (!e) setMoveRows((data ?? []) as MoveRow[]);
+  }
+  async function loadMarks() {
+    if (!cid) return;
+    const { data, error: e } = await supabase.from('weee_marks').select('item_kind, item_id, user_id').eq('conversation_id', cid);
+    if (!e) setMarkRows((data ?? []) as MarkRow[]);
   }
   async function loadHabits() {
     if (!uid) return;
@@ -93,7 +100,7 @@ export function useWeeeData(uid: string, from: string, to: string, today: string
     if (!e) setLastNudge(data ? new Date((data as { created_at: string }).created_at).getTime() : null);
   }
   async function loadAll() {
-    await Promise.all([loadPlans(), loadTasks(), loadCheckins(), loadMoves(), loadHabits(), loadAnswers(), loadSettings(), loadNudge()]);
+    await Promise.all([loadPlans(), loadTasks(), loadMarks(), loadCheckins(), loadMoves(), loadHabits(), loadAnswers(), loadSettings(), loadNudge()]);
     setReady(true);
   }
 
@@ -107,6 +114,7 @@ export function useWeeeData(uid: string, from: string, to: string, today: string
     weee_answers: loadAnswers,
     weee_settings: loadSettings,
     weee_nudges: loadNudge,
+    weee_marks: loadMarks,
   };
 
   // Reload when the conversation, the week or the day changes.
@@ -170,6 +178,10 @@ export function useWeeeData(uid: string, from: string, to: string, today: string
   }, [nudgeUntil]);
 
   // ---------- shapes the page uses, always from the point of view of the signed in user
+  const needsOf = (creator: string, scope: string) =>
+    (scope === 'creator' ? [creator] : scope === 'partner' ? [creator === uid ? partnerId : uid] : [uid, partnerId]).filter(Boolean);
+  const marksOf = (kind: 'plan' | 'task', id: string) => markRows.filter((m) => m.item_kind === kind && m.item_id === id).map((m) => m.user_id);
+
   const plans = useMemo<Plan[]>(
     () =>
       planRows.map((r) => ({
@@ -179,8 +191,12 @@ export function useWeeeData(uid: string, from: string, to: string, today: string
         day: r.plan_day,
         cat: r.cat,
         who: r.who === 'both' ? 'us' : (r.who === 'creator') === (r.created_by === uid) ? 'me' : 'you',
+        createdByMe: r.created_by === uid,
+        done: !!r.done_at,
+        marks: marksOf('plan', r.id),
+        needs: needsOf(r.created_by, r.who),
       })),
-    [planRows, uid],
+    [planRows, markRows, uid, partnerId],
   );
 
   const tasks = useMemo<Task[]>(
@@ -188,9 +204,19 @@ export function useWeeeData(uid: string, from: string, to: string, today: string
       taskRows.map((r) => {
         const mine = r.created_by === uid;
         const owner = r.assignee === 'both' ? 'ours' : (r.assignee === 'creator') === mine ? 'mine' : 'yours';
-        return { id: r.id, title: r.title, owner, priv: r.is_private, done: !!r.done_at, doneByMe: r.done_by === uid };
+        return {
+          id: r.id,
+          title: r.title,
+          owner,
+          priv: r.is_private,
+          done: !!r.done_at,
+          doneByMe: r.done_by === uid,
+          createdByMe: mine,
+          marks: marksOf('task', r.id),
+          needs: needsOf(r.created_by, r.assignee),
+        };
       }),
-    [taskRows, uid],
+    [taskRows, markRows, uid, partnerId],
   );
 
   const checkins = useMemo(() => {
@@ -270,14 +296,31 @@ export function useWeeeData(uid: string, from: string, to: string, today: string
     return null;
   }
 
+  // Marks a plan or a task done for you, or takes your mark back. It counts as finished once everyone it is for has marked it.
+  async function setMark(kind: 'plan' | 'task', id: string, done: boolean) {
+    const row = kind === 'plan' ? planRows.find((r) => r.id === id) : taskRows.find((r) => r.id === id);
+    if (!row) return;
+    const scope = kind === 'plan' ? (row as PlanRow).who : (row as TaskRow).assignee;
+    const need = needsOf(row.created_by, scope);
+    const others = marksOf(kind, id).filter((x) => x !== uid);
+    const next = done ? [...others, uid] : others;
+    const isPrivate = kind === 'task' && (row as TaskRow).is_private;
+    const complete = isPrivate ? done : need.length > 0 && need.every((x) => next.includes(x));
+    const at = complete ? new Date().toISOString() : null;
+    setMarkRows((l) => [
+      ...l.filter((m) => !(m.item_kind === kind && m.item_id === id && m.user_id === uid)),
+      ...(done && !isPrivate ? [{ item_kind: kind, item_id: id, user_id: uid }] : []),
+    ]);
+    if (kind === 'plan') setPlanRows((l) => l.map((r) => (r.id === id ? { ...r, done_at: at } : r)));
+    else setTaskRows((l) => l.map((r) => (r.id === id ? { ...r, done_at: at, done_by: complete ? uid : null } : r)));
+    const { error: e } = await supabase.rpc('set_wee_mark', { p_kind: kind, p_item: id, p_done: done });
+    if (e) fail(e.message);
+    loaders.current.weee_marks?.();
+    loaders.current[kind === 'plan' ? 'weee_plans' : 'weee_tasks']?.();
+  }
+
   async function completeTask(id: string) {
-    const at = new Date().toISOString();
-    setTaskRows((l) => l.map((r) => (r.id === id ? { ...r, done_by: uid, done_at: at } : r)));
-    const { error: e } = await supabase.from('weee_tasks').update({ done_by: uid, done_at: at }).eq('id', id);
-    if (e) {
-      fail(e.message);
-      loaders.current.weee_tasks?.();
-    }
+    await setMark('task', id, true);
   }
 
   async function deleteTask(id: string) {
@@ -354,6 +397,6 @@ export function useWeeeData(uid: string, from: string, to: string, today: string
 
   return {
     ready, error, plans, tasks, checkins, myMinutes, partnerMinutes, habitsDone, togetherSince, nudgeUntil, answers,
-    addPlan, deletePlan, addTask, completeTask, deleteTask, saveCheckin, toggleHabit, addMove, sendNudge, saveTogether, saveAnswer,
+    addPlan, deletePlan, addTask, completeTask, setMark, deleteTask, saveCheckin, toggleHabit, addMove, sendNudge, saveTogether, saveAnswer,
   };
 }

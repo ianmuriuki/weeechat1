@@ -13,6 +13,17 @@ if (!url || !key || url.startsWith('PASTE') || key.startsWith('PASTE')) {
 // Web static rendering runs on a server with no window, so skip storage there.
 const isServer = Platform.OS === 'web' && typeof window === 'undefined';
 
+const friendlyFetch: typeof fetch = async (input, init) => {
+  try {
+    return await fetch(input, init);
+  } catch (e) {
+    if (e instanceof Error && e.name === 'AbortError') throw e;
+    const err = new Error('No internet connection. Connect and try again.');
+    err.name = 'OfflineError';
+    throw err;
+  }
+};
+
 export const supabase = createClient(url, key, {
   auth: {
     storage: isServer ? undefined : AsyncStorage,
@@ -20,6 +31,7 @@ export const supabase = createClient(url, key, {
     persistSession: !isServer,
     detectSessionInUrl: Platform.OS === 'web',
   },
+  global: { fetch: friendlyFetch },
 });
 
 // On phones, pause token refresh when the app is in the background.

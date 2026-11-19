@@ -271,9 +271,9 @@ export function MessageBubble({
         <View style={{ flexDirection: 'row', borderRadius: 7, overflow: 'hidden', backgroundColor: c.overlaySoft, marginBottom: 4, marginHorizontal: -2 }}>
           <View style={{ width: 4, backgroundColor: c.accent }} />
           <View style={{ flexShrink: 1, paddingVertical: 5, paddingHorizontal: 8 }}>
-            <Text numberOfLines={1} style={{ color: c.accent, fontSize: 12, fontFamily: font.semibold }}>Question of the day</Text>
+            <Text numberOfLines={1} style={{ color: c.accent, fontSize: 12, fontFamily: font.semibold }}>{message.meta.wk === 'checkin' ? 'Check in' : 'Question of the day'}</Text>
             <Text numberOfLines={2} style={{ color: c.textSecondary, fontSize: 13, fontFamily: font.regular }}>{message.meta.wq}</Text>
-            {!!message.meta.wa && <Text numberOfLines={3} style={{ color: c.text, fontSize: 13, fontFamily: font.medium, marginTop: 2 }}>{(message.meta.wn ? message.meta.wn + ': ' : '') + message.meta.wa}</Text>}
+            {!!message.meta.wa && <Text numberOfLines={8} style={{ color: c.text, fontSize: 13, fontFamily: font.medium, marginTop: 2 }}>{(message.meta.wn ? message.meta.wn + ': ' : '') + message.meta.wa}</Text>}
           </View>
         </View>
       )}

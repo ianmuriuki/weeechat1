@@ -5,7 +5,7 @@ import { getConversationClearedAt } from './conversationActions';
 export const MESSAGE_COLS =
   'id, conversation_id, sender_id, client_id, kind, body, media_id, reply_to, max_views, views_used, created_at, delivered_at, read_at, deleted_at, edited_at, meta';
 
-export type MessageMeta = { u?: string; w?: number; h?: number; wq?: string; wa?: string; wn?: string };
+export type MessageMeta = { u?: string; w?: number; h?: number; wq?: string; wa?: string; wn?: string; wk?: string };
 
 export type Message = {
   id: string;

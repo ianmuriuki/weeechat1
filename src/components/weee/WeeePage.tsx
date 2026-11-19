@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Animated, AppState, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, Alert, Animated, AppState, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLocalSearchParams } from 'expo-router';
 import { useSession } from '../../lib/session';
 import type { WeeLink } from '../../lib/weeLink';
 import { supabase } from '../../lib/supabase';
@@ -15,16 +16,12 @@ import { CupsSpot, HeartArt, TwoFigures } from './Spots';
 import { Card, Reveal, type Tone } from './Card';
 import { BLOCK_INK, GLASS, moodFill, onBlock, personColors, useWeee, type Weee } from '../../theme/weee';
 import { font } from '../../theme/type';
-import { useWeeeData, type Cat, type Who } from '../../hooks/useWeeeData';
+import { useWeeeData, type Cat, type Plan, type Task, type Who } from '../../hooks/useWeeeData';
+import { DateTimePicker } from './DateTimePicker';
 import { useWorkoutSession } from '../../hooks/useWorkoutSession';
+import { useQuestionOfDay } from '../../hooks/useQuestionOfDay';
 
 const ND = Platform.OS !== 'web';
-const QUESTIONS = [
-  'What felt gentle today?', 'What do you want more time for?', 'What made you feel understood lately?',
-  'What small thing should we plan together?', 'What helped you rest this week?', 'What would make tomorrow feel lighter?',
-  'What have you wanted to tell me?', 'Where should we spend a slow afternoon?', 'What are you quietly proud of?',
-  'What song feels like us right now?', 'What should we cook together next?', 'What moment would you keep from this month?',
-];
 export const MOODS: [Mood, string][] = [['calm', 'Calm'], ['happy', 'Happy'], ['tired', 'Tired'], ['stressed', 'Stressed'], ['loving', 'Loving'], ['hug', 'Need a hug']];
 export const WORKOUTS = ['Walk', 'Run', 'Cycling', 'Swimming', 'Strength', 'HIIT', 'Yoga', 'Stretch', 'Dance', 'Football', 'Hike', 'Other'];
 export const DURATIONS = [5, 10, 15, 30, 45, 60];
@@ -110,6 +107,25 @@ export function WeeePage({ link }: { link: WeeLink }) {
   const partner = useMemo(() => ({ id: link.partner_id, display_name: link.partner_name, avatar_path: link.partner_avatar, last_seen_at: null as string | null }), [link.partner_id, link.partner_name, link.partner_avatar]);
   const partnerOnline = false;
   const wide = width > 820;
+  const { focus, t: focusAt } = useLocalSearchParams<{ focus?: string; t?: string }>();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const scrollRef = useRef<any>(null);
+  const ys = useRef<Record<string, number>>({});
+  useEffect(() => {
+    if (!focus) return;
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const go = () => {
+      const y = ys.current[focus];
+      if (y == null) {
+        if (tries++ < 12) timer = setTimeout(go, 250);
+        return;
+      }
+      scrollRef.current?.scrollTo({ y: Math.max(0, y + (wide ? 32 : 12) - 8), animated: true });
+    };
+    timer = setTimeout(go, 300);
+    return () => clearTimeout(timer);
+  }, [focus, focusAt, wide]);
   const uid = session?.user.id ?? '';
   const partnerName = partner?.display_name?.trim() || 'Friend';
   const colors = personColors(uid, partner?.id, w);
@@ -162,7 +178,7 @@ export function WeeePage({ link }: { link: WeeLink }) {
   const sel = found >= 0 ? found : Math.max(0, days.findIndex((d) => d.key === todayKey));
   const selDay = days[sel];
 
-  const data = useWeeeData(uid, days[0].key, days[6].key, todayKey, link.conversation_id);
+  const data = useWeeeData(uid, days[0].key, days[6].key, todayKey, link.conversation_id, link.partner_id);
   const mood: Mood | null = data.checkins[todayKey]?.me?.mood ?? null;
   const partnerToday = data.checkins[todayKey]?.partner;
   const [energy, setEnergy] = useState('steady');
@@ -181,6 +197,17 @@ export function WeeePage({ link }: { link: WeeLink }) {
   const [taskText, setTaskText] = useState('');
   const [taskPrivate, setTaskPrivate] = useState(false);
   const [showDone, setShowDone] = useState(false);
+  const [showDonePlans, setShowDonePlans] = useState(false);
+  const [taskOpen, setTaskOpen] = useState<string | null>(null);
+  const [pDay, setPDay] = useState(() => keyOf(new Date()));
+  const [ciOpen, setCiOpen] = useState(false);
+  const [ciText, setCiText] = useState('');
+  const [ciSent, setCiSent] = useState(false);
+  useEffect(() => {
+    setCiSent(false);
+    setCiOpen(false);
+    setCiText('');
+  }, [todayKey]);
   const minutes = data.myMinutes;
   const partnerMinutes = data.partnerMinutes;
   const habits = HABITS.map((h) => ({ ...h, done: data.habitsDone.has(h.key) }));
@@ -189,7 +216,7 @@ export function WeeePage({ link }: { link: WeeLink }) {
   const [replyOpen, setReplyOpen] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [replySent, setReplySent] = useState(false);
-  const [sheet, setSheet] = useState<null | 'plan' | 'move' | 'date'>(null);
+  const [sheet, setSheet] = useState<null | 'plan' | 'move' | 'date' | 'task'>(null);
   const workout = useWorkoutSession((done, kind) => {
     data.addMove(todayKey, kind, done);
   });
@@ -251,19 +278,51 @@ export function WeeePage({ link }: { link: WeeLink }) {
   const weekMinutes = days.reduce((s, d) => s + (minutes[d.key] ?? 0), 0);
   const maxMin = Math.max(30, ...days.map((d) => Math.max(minutes[d.key] ?? 0, partnerMinutes[d.key] ?? 0)));
   const daysTogether = startDate ? Math.max(0, Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - startDate.getTime()) / 86400000)) : null;
-  const question = QUESTIONS[Math.floor((now.getTime() - new Date(now.getFullYear(), 0, 0).getTime()) / 86400000) % QUESTIONS.length];
+  const question = useQuestionOfDay(todayKey);
   const whoLabel = (who: Who) => (who === 'us' ? 'For us' : who === 'me' ? 'For me' : 'For ' + partnerName);
 
+  function openPlanSheet() {
+    const n = new Date();
+    const next = new Date(n.getFullYear(), n.getMonth(), n.getDate(), n.getHours() + 1, 0);
+    setPDay(keyOf(next));
+    setPTime(pad(next.getHours()) + ':00');
+    setPErr('');
+    setSheet('plan');
+  }
   async function addPlan() {
     const t = pTime.trim();
     if (!pTitle.trim()) return setPErr('Add a title.');
-    if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(t)) return setPErr('Use a time like 19:30.');
+    if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(t)) return setPErr('Pick a time.');
     const [h, m] = t.split(':').map(Number);
-    const err = await data.addPlan({ title: pTitle.trim(), time: pad(h) + ':' + pad(m), day: selDay.key, who: pWho, cat: pCat });
+    const at = pad(h) + ':' + pad(m);
+    if (pDay + ' ' + at < keyOf(now) + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes())) return setPErr('Pick a time that has not passed.');
+    const err = await data.addPlan({ title: pTitle.trim(), time: at, day: pDay, who: pWho, cat: pCat });
     if (err) return setPErr("Couldn't save. Try again.");
     setPTitle('');
     setPErr('');
     setSheet(null);
+  }
+  function askDeletePlan(p: Plan) {
+    Alert.alert('Delete plan?', p.who === 'me' ? p.title : '"' + p.title + '" will be deleted for both of you.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => data.deletePlan(p.id) },
+    ]);
+  }
+  function askDeleteTask(t: Task) {
+    Alert.alert('Delete task?', t.priv ? t.title : '"' + t.title + '" will be deleted for both of you.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => { setSheet(null); setTaskOpen(null); data.deleteTask(t.id); } },
+    ]);
+  }
+  async function sendCheckinReply() {
+    const body = ciText.trim();
+    if (!body || !partnerToday || !uid) return;
+    const feel = MOODS.find((m) => m[0] === partnerToday.mood)?.[1].toLowerCase() ?? 'good';
+    const line = partnerToday.mood === 'hug' ? partnerName + ' needs a hug today' : partnerName + ' is feeling ' + feel + ' today';
+    await sendChatMessage({ userId: uid, conversationId: link.conversation_id, body, meta: { wk: 'checkin', wq: line, wa: partnerToday.note || undefined, wn: partnerToday.note ? partnerName : undefined } });
+    setCiText('');
+    setCiOpen(false);
+    setCiSent(true);
   }
   async function addTask() {
     const title = taskText.trim();
@@ -289,7 +348,7 @@ export function WeeePage({ link }: { link: WeeLink }) {
   }
   async function saveAnswer() {
     const body = answer.trim();
-    if (!body) return;
+    if (!body || !question) return;
     const err = await data.saveAnswer(todayKey, question, body);
     if (!err) setAnswer('');
   }
@@ -419,9 +478,9 @@ export function WeeePage({ link }: { link: WeeLink }) {
       </View>
       <Text style={{ color: w.ink + '99', fontSize: 12, fontFamily: font.semibold, marginTop: 20, marginBottom: 8 }}>Energy</Text>
       <Segmented label="Energy" options={['low', 'steady', 'high']} value={energy} onChange={changeEnergy} />
-      <View style={{ height: 52, marginTop: 14, paddingLeft: 18, paddingRight: 14, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 26, backgroundColor: w.ink + '0d', borderWidth: 1, borderColor: w.ink + '14' }}>
-        <TextInput accessibilityLabel="Add a note" placeholder="Add a note" placeholderTextColor={w.ink + '8c'} value={note} onChangeText={setNote} onBlur={commitNote} maxLength={60} style={{ flex: 1, minWidth: 0, color: w.ink, fontFamily: font.regular, fontSize: 15 }} />
-        <Text style={{ color: w.ink + '8c', fontSize: 12, fontFamily: font.regular, fontVariant: ['tabular-nums'] }}>{note.length + ' of 60'}</Text>
+      <View style={{ minHeight: 52, paddingVertical: 6, marginTop: 14, paddingLeft: 18, paddingRight: 14, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 26, backgroundColor: w.ink + '0d', borderWidth: 1, borderColor: w.ink + '14' }}>
+        <TextInput accessibilityLabel="Add a note" placeholder="Add a note" placeholderTextColor={w.ink + '8c'} value={note} onChangeText={(v) => setNote(v.replace(/\n/g, ' '))} onBlur={commitNote} multiline maxLength={200} style={{ flex: 1, minWidth: 0, color: w.ink, fontFamily: font.regular, fontSize: 15, paddingVertical: 6 }} />
+        <Text style={{ color: w.ink + '8c', fontSize: 12, fontFamily: font.regular, fontVariant: ['tabular-nums'] }}>{note.length + ' of 200'}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Save note" disabled={!noteDirty} onPress={commitNote} hitSlop={8} style={{ width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: noteDirty ? w.ink : w.ink + '14' }}>
           <Icon name="check" size={16} color={noteDirty ? w.paper : w.ink + '66'} />
         </Pressable>
@@ -438,7 +497,31 @@ export function WeeePage({ link }: { link: WeeLink }) {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={{ color: w.ink + 'b3', fontSize: 14, fontFamily: font.regular }}>{partnerToday ? partnerName + ', ' + MOODS.find((m) => m[0] === partnerToday.mood)![1].toLowerCase() : 'Waiting for ' + partnerName}</Text>
-            {!!partnerToday && <Text style={{ color: w.ink + '99', fontSize: 12, fontFamily: font.regular, marginTop: 2 }}>{'Energy ' + partnerToday.energy + (partnerToday.note ? '. ' + partnerToday.note : '')}</Text>}
+            {!!partnerToday && <Text style={{ color: w.ink + '99', fontSize: 12, fontFamily: font.regular, marginTop: 2 }}>{'Energy ' + partnerToday.energy}</Text>}
+            {!!partnerToday && (
+              <View style={{ marginTop: 8, padding: 12, borderRadius: 18, gap: 8, backgroundColor: w.ink + '0d' }}>
+                {!!partnerToday.note && <Text selectable style={{ color: w.ink, fontSize: 14, lineHeight: 20, fontFamily: font.regular }}>{partnerToday.note}</Text>}
+                {ciSent ? (
+                  <Text style={{ color: w.ink + '99', fontSize: 12, fontFamily: font.regular }}>Sent to your chat</Text>
+                ) : ciOpen ? (
+                  <View style={{ gap: 8 }}>
+                    <TextInput accessibilityLabel={'Reply to ' + partnerName} autoFocus multiline placeholder={'Reply to ' + partnerName} placeholderTextColor={w.ink + '8c'} value={ciText} onChangeText={setCiText} maxLength={500} style={{ minHeight: 44, maxHeight: 120, color: w.ink, fontFamily: font.regular, fontSize: 15, padding: 0 }} />
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <Pressable accessibilityRole="button" disabled={!ciText.trim()} onPress={sendCheckinReply} style={[pillBtn(w.ink), { minHeight: 40, opacity: ciText.trim() ? 1 : 0.5 }]}>
+                        <Text style={{ color: w.paper, fontSize: 14, fontFamily: font.semibold }}>Send to chat</Text>
+                      </Pressable>
+                      <Pressable accessibilityRole="button" onPress={() => { setCiOpen(false); setCiText(''); }} style={{ minHeight: 40, paddingHorizontal: 12, justifyContent: 'center' }}>
+                        <Text style={{ color: w.ink, fontSize: 14, fontFamily: font.medium }}>Cancel</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ) : (
+                  <Pressable accessibilityRole="button" onPress={() => setCiOpen(true)} style={{ minHeight: 36, justifyContent: 'center' }}>
+                    <Text style={{ color: w.ink, fontSize: 13, fontFamily: font.semibold, textDecorationLine: 'underline' }}>Reply in chat</Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
           </View>
           {partnerToday && <MoodFace mood={partnerToday.mood} size={32} fill={moodFill(partnerToday.mood, isDark)} />}
         </View>
@@ -512,57 +595,129 @@ export function WeeePage({ link }: { link: WeeLink }) {
   );
 
   // ---------- plans
+  const stamp = (p: { day: string; time: string }) => p.day + ' ' + p.time;
+  const nowStamp = todayKey + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes());
+  const openPlans = plans.filter((p) => !p.done).sort((a, b) => stamp(a).localeCompare(stamp(b)));
+  const donePlans = plans.filter((p) => p.done).sort((a, b) => stamp(b).localeCompare(stamp(a)));
+  const planDate = (day: string) => {
+    const [y, m, d] = day.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  };
+  const tomorrowKey = keyOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+  const dayLabel = (day: string) => {
+    if (day === todayKey) return 'Today';
+    if (day === tomorrowKey) return 'Tomorrow';
+    const d = planDate(day);
+    return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' as const } : {}) });
+  };
+  const person = (id: string) =>
+    id === uid
+      ? { name: me?.display_name || '?', color: colors.me, path: me?.avatar_path }
+      : { name: partner?.display_name || '?', color: colors.partner, path: partner?.avatar_path };
+  const planRow = (p: Plan) => {
+    const cat = CATS.find((c2) => c2.key === p.cat) ?? CATS[0];
+    const t = tone(cat.color);
+    const d = planDate(p.day);
+    const overdue = !p.done && stamp(p) < nowStamp;
+    const iNeed = p.needs.includes(uid);
+    const iMarked = p.marks.includes(uid);
+    const partnerMarked = p.marks.some((x) => x !== uid);
+    const status = p.done
+      ? (p.needs.length > 1 ? 'Both of you marked it done' : 'Marked done')
+      : !iNeed
+        ? 'For ' + partnerName + '. Only they can mark it done'
+        : iMarked
+          ? (p.needs.length > 1 ? 'You marked it. Waiting for ' + partnerName : '')
+          : partnerMarked
+            ? partnerName + ' marked it done. Your turn'
+            : p.needs.length > 1 ? 'Both of you mark it when it is done' : '';
+    const tick = t.fg === '#ffffff' ? BLOCK_INK : '#ffffff';
+    return (
+      <Card key={p.id} tone={cat.color} pad={16} radius={24}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View style={{ width: 54, height: 62, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: t.tile }}>
+            <Text style={{ color: t.fg, fontSize: 11, fontFamily: font.semibold, textTransform: 'uppercase' }}>{d.toLocaleDateString(undefined, { month: 'short' })}</Text>
+            <Text style={{ color: t.fg, fontSize: 22, lineHeight: 26, fontFamily: font.semibold }}>{d.getDate()}</Text>
+          </View>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text numberOfLines={2} style={{ color: t.fg, fontSize: 17, fontFamily: font.semibold, textDecorationLine: p.done ? 'line-through' : 'none', opacity: p.done ? 0.7 : 1 }}>{p.title}</Text>
+            <Text style={{ color: t.fg, opacity: 0.8, fontSize: 13, fontFamily: font.regular }}>{dayLabel(p.day) + ' at ' + fmt12(p.time)}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+              <Tag label={whoLabel(p.who)} fg={t.fg} bg={t.tile} />
+              {p.cat !== 'other' && <Tag label={cat.label} fg={t.fg} bg={t.tile} />}
+              {overdue && <Tag label="Overdue" fg={t.fg} bg={t.tile} />}
+            </View>
+          </View>
+          {p.createdByMe && <IconButton icon="trash" label={'Delete ' + p.title} color={t.fg} onPress={() => askDeletePlan(p)} />}
+        </View>
+        {(iNeed || p.done) && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 }}>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {p.needs.map((id) => {
+                const who = person(id);
+                return (
+                  <View key={id}>
+                    <Avatar name={who.name} diameter={28} color={who.color} path={who.path} />
+                    {p.marks.includes(id) && (
+                      <View style={{ position: 'absolute', right: -4, bottom: -4, width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: t.fg }}>
+                        <Icon name="check" size={10} color={tick} />
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+            <Text style={{ flex: 1, color: t.fg, opacity: 0.85, fontSize: 12, fontFamily: font.regular }}>{status}</Text>
+            {iNeed && (
+              <Pressable accessibilityRole="button" accessibilityLabel={(iMarked ? 'Undo done for ' : 'Mark done: ') + p.title} onPress={() => data.setMark('plan', p.id, !iMarked)} style={({ pressed }) => ({ height: 38, paddingHorizontal: 16, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: iMarked ? t.tile : t.fg, transform: [{ scale: pressed ? 0.96 : 1 }] })}>
+                <Text style={{ color: iMarked ? t.fg : tick, fontSize: 13, fontFamily: font.semibold }}>{iMarked ? 'Undo' : 'Mark done'}</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+        {!iNeed && !p.done && !!status && <Text style={{ color: t.fg, opacity: 0.85, fontSize: 12, fontFamily: font.regular, marginTop: 10 }}>{status}</Text>}
+      </Card>
+    );
+  };
   const plansBlock = (
     <View>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <View>
-          <Tag label={selDay.d.toLocaleDateString(undefined, { weekday: 'long' })} fg={w.ink} bg={w.ink + '14'} />
+          <Tag label={openPlans.length + ' upcoming'} fg={w.ink} bg={w.ink + '14'} />
           <Text accessibilityRole="header" style={[h2(w.ink, 32), { marginTop: 8 }]}>Plans</Text>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Add plan" onPress={() => { setPErr(''); setSheet('plan'); }} style={({ pressed }) => ({ width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: w.ink, transform: [{ scale: pressed ? 0.95 : 1 }] })}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Add plan" onPress={openPlanSheet} style={({ pressed }) => ({ width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: w.ink, transform: [{ scale: pressed ? 0.95 : 1 }] })}>
           <Icon name="plus" size={24} color={w.paper} />
         </Pressable>
       </View>
       <View style={{ marginTop: 16, gap: 12 }}>
-        {dayPlans.length === 0 && (
+        {openPlans.length === 0 && (
           <View style={{ minHeight: 150, borderRadius: 28, alignItems: 'center', justifyContent: 'center', gap: 10, borderWidth: 1, borderStyle: 'dashed', borderColor: w.ink + '40' }}>
             <CupsSpot />
             <Text style={{ color: w.ink, fontSize: 14, fontFamily: font.regular }}>Nothing planned. Add the first thing.</Text>
           </View>
         )}
-        {dayPlans.map((p) => {
-          const cat = CATS.find((c2) => c2.key === p.cat)!;
-          const t = tone(cat.color);
-          return (
-            <Card key={p.id} tone={cat.color} pad={16} radius={24} style={{ minHeight: 88 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <View style={{ height: 36, paddingHorizontal: 12, borderRadius: 18, justifyContent: 'center', backgroundColor: t.tile }}>
-                  <Text style={{ color: t.fg, fontSize: 13, fontFamily: font.semibold }}>{fmt12(p.time)}</Text>
-                </View>
-                <View style={{ flex: 1, gap: 6 }}>
-                  <Text numberOfLines={2} style={{ color: t.fg, fontSize: 17, fontFamily: font.semibold }}>{p.title}</Text>
-                  <View style={{ flexDirection: 'row', gap: 6 }}>
-                    <Tag label={whoLabel(p.who)} fg={t.fg} bg={t.tile} />
-                    {p.cat !== 'other' && <Tag label={cat.label} fg={t.fg} bg={t.tile} />}
-                  </View>
-                </View>
-                {p.who === 'us' && (
-                  <View style={{ flexDirection: 'row' }}>
-                    <View style={{ width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: t.fg, backgroundColor: colors.partner }} />
-                    <View style={{ width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: t.fg, backgroundColor: colors.me, marginLeft: -9 }} />
-                  </View>
-                )}
-                <IconButton icon="trash" label={'Delete ' + p.title} color={t.fg} onPress={() => data.deletePlan(p.id)} />
-              </View>
-            </Card>
-          );
-        })}
+        {openPlans.map(planRow)}
+        {donePlans.length > 0 && (
+          <Pressable accessibilityRole="button" onPress={() => setShowDonePlans((v) => !v)} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Icon name="chevronDown" size={18} color={w.ink} />
+            <Text style={{ color: w.ink, fontSize: 13, fontFamily: font.medium }}>{'Done, ' + donePlans.length}</Text>
+          </Pressable>
+        )}
+        {showDonePlans && donePlans.map(planRow)}
       </View>
     </View>
   );
 
   // ---------- tasks
   const tt = tone('lilac');
+  const openTask = taskOpen ? tasks.find((x) => x.id === taskOpen) ?? null : null;
+  const taskLine = (t: Task) => {
+    if (t.owner === 'ours') return 'For both of you' + (!t.done && t.marks.length ? '. ' + (t.marks.includes(uid) ? 'You marked it' : partnerName + ' marked it') : '');
+    if (t.owner === 'yours') return 'For ' + partnerName;
+    if (t.priv) return 'Only you can see this';
+    return t.createdByMe ? 'For you' : 'From ' + partnerName;
+  };
   const tasksCard = (
     <Card tone="lilac" glow pad={wide ? 28 : 22}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
@@ -581,7 +736,7 @@ export function WeeePage({ link }: { link: WeeLink }) {
       </View>
       <View style={{ borderRadius: 22, padding: 12, backgroundColor: tt.tile }}>
         <View style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: tt.line }}>
-          <TextInput accessibilityLabel="Add a task" placeholder="Add a task" placeholderTextColor={tt.fg + '99'} value={taskText} onChangeText={setTaskText} onSubmitEditing={addTask} returnKeyType="done" style={{ flex: 1, minWidth: 0, color: tt.fg, fontFamily: font.regular, fontSize: 15 }} />
+          <TextInput accessibilityLabel="Add a task" placeholder="Add a task" placeholderTextColor={tt.fg + '99'} value={taskText} onChangeText={setTaskText} onSubmitEditing={addTask} returnKeyType="done" maxLength={120} style={{ flex: 1, minWidth: 0, color: tt.fg, fontFamily: font.regular, fontSize: 15 }} />
           <Pressable accessibilityRole="button" accessibilityLabel="Add task" onPress={addTask} style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: tt.fg }}>
             <Icon name="plus" size={20} color="#ffffff" />
           </Pressable>
@@ -595,27 +750,31 @@ export function WeeePage({ link }: { link: WeeLink }) {
           </View>
         )}
         {shownTasks.length === 0 && <Text style={{ color: tt.fg, opacity: 0.75, fontSize: 14, fontFamily: font.regular, paddingVertical: 18, textAlign: 'center' }}>Nothing here yet. Add a task above.</Text>}
-        {shownTasks.map((t) => (
-          <View key={t.id} style={{ minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: 1, borderBottomColor: tt.line }}>
-            <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: false }} accessibilityLabel={'Complete ' + t.title} onPress={() => data.completeTask(t.id)} hitSlop={12} style={{ width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: tt.fg }} />
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: tt.fg, fontSize: 15, fontFamily: font.semibold }}>{t.title}</Text>
-              <Text style={{ color: tt.fg, opacity: 0.7, fontSize: 12, fontFamily: font.regular }}>{t.owner === 'ours' ? 'For both of you' : t.owner === 'yours' ? 'For ' + partnerName : t.priv ? 'Only you can see this' : 'For you'}</Text>
-            </View>
-            {t.priv && <Icon name="lock" size={18} color={tt.fg} />}
-            <IconButton icon="trash" label={'Delete ' + t.title} color={tt.fg} onPress={() => data.deleteTask(t.id)} />
-          </View>
-        ))}
+        {shownTasks.map((t) => {
+          const iMarked = t.marks.includes(uid);
+          return (
+            <Pressable key={t.id} accessibilityRole="button" accessibilityLabel={'Open task ' + t.title} onPress={() => { setTaskOpen(t.id); setSheet('task'); }} style={{ minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: 1, borderBottomColor: tt.line }}>
+              <View style={{ width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: tt.fg, alignItems: 'center', justifyContent: 'center', backgroundColor: iMarked ? tt.fg : 'transparent' }}>
+                {iMarked && <Icon name="check" size={14} color="#ffffff" />}
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: tt.fg, fontSize: 15, fontFamily: font.semibold }}>{t.title}</Text>
+                <Text style={{ color: tt.fg, opacity: 0.7, fontSize: 12, fontFamily: font.regular }}>{taskLine(t)}</Text>
+              </View>
+              {t.priv && <Icon name="lock" size={18} color={tt.fg} />}
+            </Pressable>
+          );
+        })}
       </View>
       <Pressable accessibilityRole="button" onPress={() => setShowDone((v) => !v)} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 }}>
         <Icon name="chevronDown" size={18} color={tt.fg} />
         <Text style={{ color: tt.fg, fontSize: 13, fontFamily: font.medium }}>{'Done, ' + doneTasks.length}</Text>
       </Pressable>
       {showDone && doneTasks.map((t) => (
-        <View key={t.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 8 }}>
+        <Pressable key={t.id} accessibilityRole="button" accessibilityLabel={'Open task ' + t.title} onPress={() => { setTaskOpen(t.id); setSheet('task'); }} style={{ minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Icon name="check" size={16} color={tt.fg} />
-          <Text style={{ flex: 1, color: tt.fg, fontSize: 13, fontFamily: font.regular }}>{t.title + (t.doneByMe ? '. Finished by you' : '. Finished by ' + partnerName)}</Text>
-        </View>
+          <Text style={{ flex: 1, color: tt.fg, fontSize: 13, fontFamily: font.regular }}>{t.title + (t.owner === 'ours' ? '. Both of you finished it' : t.doneByMe ? '. Finished by you' : '. Finished by ' + partnerName)}</Text>
+        </Pressable>
       ))}
     </Card>
   );
@@ -688,7 +847,7 @@ export function WeeePage({ link }: { link: WeeLink }) {
   const questionCard = (
     <Card tone="card" pad={wide ? 28 : 22}>
       <Tag label="Question of the day" fg={BLOCK_INK} bg={w.rose} />
-      <Text style={[h2(w.ink, 28), { marginTop: 12 }]}>{question}</Text>
+      <Text style={[h2(w.ink, 28), { marginTop: 12 }]}>{question || 'Connect to the internet to load today\'s question.'}</Text>
       {!data.answers.mine ? (
         <>
           <TextInput accessibilityLabel="Your answer" multiline placeholder="Your answer stays private until both reply" placeholderTextColor={w.ink + '8c'} value={answer} onChangeText={setAnswer} style={{ minHeight: 100, marginTop: 18, marginBottom: 12, padding: 16, borderRadius: 22, backgroundColor: w.ink + '0d', borderWidth: 1, borderColor: w.ink + '14', color: w.ink, fontFamily: font.regular, fontSize: 15, textAlignVertical: 'top' }} />
@@ -751,7 +910,7 @@ export function WeeePage({ link }: { link: WeeLink }) {
       <Tag label="Our week" fg={w.onDeep} bg="rgba(255,255,255,0.14)" />
       <Text style={[h2(w.onDeep, 28), { marginTop: 10 }]}>Quiet progress, together.</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 22, rowGap: 16 }}>
-        {[[plans.length, 'plans'], [doneTasks.length, 'tasks'], [weekMinutes, 'minutes'], [Object.keys(moodLog).length, 'check ins']].map(([n, label]) => (
+        {[[plans.filter((p) => p.day >= days[0].key && p.day <= days[6].key).length, 'plans'], [doneTasks.length, 'tasks'], [weekMinutes, 'minutes'], [Object.keys(moodLog).length, 'check ins']].map(([n, label]) => (
           <View key={String(label)} style={{ width: wide ? '25%' : '50%' }}>
             <Text style={{ color: w.onDeep, fontSize: 44, lineHeight: 48, fontFamily: font.semibold, letterSpacing: -1.2, fontVariant: ['tabular-nums'] }}>{String(n)}</Text>
             <Text style={{ color: w.onDeep, opacity: 0.8, fontSize: 12, fontFamily: font.regular }}>{String(label)}</Text>
@@ -763,7 +922,9 @@ export function WeeePage({ link }: { link: WeeLink }) {
 
   // ---------- layout
   const row = (children: ReactNode) => <View style={{ flexDirection: 'row', gap: 12, alignItems: 'stretch' }}>{children}</View>;
-  let i = 0;
+  const fociOf: string[][] = wide
+    ? [[], [], [], ['checkin', 'nudge'], ['plans', 'tasks'], ['move', 'question'], []]
+    : [[], [], [], ['checkin'], ['nudge'], ['plans'], ['tasks'], ['move'], ['question'], []];
   const content: ReactNode[] = wide
     ? [
         header, strip,
@@ -782,6 +943,7 @@ export function WeeePage({ link }: { link: WeeLink }) {
   return (
     <View style={{ flex: 1, backgroundColor: w.paper }}>
       <ScrollView
+        ref={scrollRef}
         style={{ flex: 1 }}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
@@ -789,29 +951,70 @@ export function WeeePage({ link }: { link: WeeLink }) {
       >
         <View style={{ width: '100%', maxWidth: 1180, alignSelf: 'center', gap: 14 }}>
           {!!data.error && <Text accessibilityRole="alert" style={{ color: '#d90035', fontSize: 14, fontFamily: font.regular }}>{data.error}</Text>}
-          {content.map((node) => (
-            <Reveal key={i} index={i++}>{node}</Reveal>
+          {content.map((node, n) => (
+            <Reveal key={n} index={n}>
+              <View onLayout={(e) => { for (const k of fociOf[n] ?? []) ys.current[k] = e.nativeEvent.layout.y; }}>{node}</View>
+            </Reveal>
           ))}
         </View>
       </ScrollView>
 
       {sheet === 'plan' && (
-        <WeeeSheet title="Add plan" onClose={() => setSheet(null)}>
+        <WeeeSheet title="Add plan" placement="center" onClose={() => setSheet(null)}>
           <TextInput accessibilityLabel="Title" placeholder="Title" placeholderTextColor={w.ink + '8c'} value={pTitle} onChangeText={setPTitle} maxLength={80} style={sheetInput} />
-          <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-            <Text style={{ flex: 1, color: w.ink, fontSize: 14, fontFamily: font.regular }}>{selDay.d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</Text>
-            <TextInput accessibilityLabel="Time" placeholder="19:30" placeholderTextColor={w.ink + '8c'} value={pTime} onChangeText={setPTime} keyboardType="numbers-and-punctuation" maxLength={5} style={[sheetInput, { width: 110, textAlign: 'center' }]} />
-          </View>
+          <DateTimePicker day={pDay} time={pTime} minDay={todayKey} onChange={(d, t) => { setPDay(d); setPTime(t); }} />
           <View style={{ flexDirection: 'row', gap: 8 }}>
             {(['us', 'me', 'you'] as Who[]).map((x) => <Chip key={x} label={x === 'us' ? 'Us' : x === 'me' ? 'Me' : partner?.display_name?.trim() || 'You'} active={pWho === x} onPress={() => setPWho(x)} />)}
           </View>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {CATS.map((ct) => <Chip key={ct.key} label={ct.label} active={pCat === ct.key} onPress={() => setPCat(ct.key)} />)}
           </View>
-          {!!pErr && <Text style={{ color: '#d90035', fontSize: 14, fontFamily: font.regular }}>{pErr}</Text>}
+          {!!pErr && <Text accessibilityRole="alert" style={{ color: '#d90035', fontSize: 14, fontFamily: font.regular }}>{pErr}</Text>}
           <Pressable accessibilityRole="button" onPress={addPlan} style={[pillBtn(w.ink), { minHeight: 52 }]}>
             <Text style={{ color: w.paper, fontSize: 16, fontFamily: font.semibold }}>Add plan</Text>
           </Pressable>
+        </WeeeSheet>
+      )}
+
+      {sheet === 'task' && openTask && (
+        <WeeeSheet title="Task" placement="center" onClose={() => { setSheet(null); setTaskOpen(null); }}>
+          <Text style={{ color: w.ink, fontSize: 22, lineHeight: 28, fontFamily: font.semibold }}>{openTask.title}</Text>
+          <Text style={{ color: w.ink + 'b3', fontSize: 14, fontFamily: font.regular }}>{(openTask.createdByMe ? 'Added by you. ' : 'Added by ' + partnerName + '. ') + (openTask.owner === 'ours' ? 'For both of you.' : openTask.owner === 'yours' ? 'For ' + partnerName + '.' : 'For you.')}</Text>
+          <View style={{ gap: 10 }}>
+            {openTask.needs.map((id) => {
+              const marked = openTask.marks.includes(id) || (openTask.done && openTask.marks.length === 0);
+              return (
+                <View key={id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <View style={{ width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: w.ink, alignItems: 'center', justifyContent: 'center', backgroundColor: marked ? w.ink : 'transparent' }}>
+                    {marked && <Icon name="check" size={13} color={w.paper} />}
+                  </View>
+                  <Text style={{ color: w.ink, fontSize: 15, fontFamily: font.regular }}>{(id === uid ? 'You' : partnerName) + (marked ? ' marked it done' : ' not done yet')}</Text>
+                </View>
+              );
+            })}
+          </View>
+          {openTask.needs.includes(uid) ? (
+            openTask.done ? (
+              <Pressable accessibilityRole="button" onPress={() => { data.setMark('task', openTask.id, false); setSheet(null); setTaskOpen(null); }} style={[pillBtn(w.ink + '14'), { minHeight: 52 }]}>
+                <Text style={{ color: w.ink, fontSize: 16, fontFamily: font.semibold }}>Reopen task</Text>
+              </Pressable>
+            ) : openTask.marks.includes(uid) ? (
+              <Pressable accessibilityRole="button" onPress={() => { data.setMark('task', openTask.id, false); setSheet(null); setTaskOpen(null); }} style={[pillBtn(w.ink + '14'), { minHeight: 52 }]}>
+                <Text style={{ color: w.ink, fontSize: 16, fontFamily: font.semibold }}>Take back my mark</Text>
+              </Pressable>
+            ) : (
+              <Pressable accessibilityRole="button" onPress={() => { data.setMark('task', openTask.id, true); setSheet(null); setTaskOpen(null); }} style={[pillBtn(w.ink), { minHeight: 52 }]}>
+                <Text style={{ color: w.paper, fontSize: 16, fontFamily: font.semibold }}>Mark as done</Text>
+              </Pressable>
+            )
+          ) : (
+            <Text style={{ color: w.ink + 'b3', fontSize: 14, fontFamily: font.regular }}>{'Only ' + partnerName + ' can mark this one done.'}</Text>
+          )}
+          {openTask.createdByMe && (
+            <Pressable accessibilityRole="button" onPress={() => askDeleteTask(openTask)} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: '#d90035', fontSize: 15, fontFamily: font.semibold }}>Delete task</Text>
+            </Pressable>
+          )}
         </WeeeSheet>
       )}
 

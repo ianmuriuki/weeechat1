@@ -64,7 +64,7 @@ export function PushBridge() {
         const id = resp.notification.request.identifier;
         if (handled.current === id + act) return;
         handled.current = id + act;
-        const data = resp.notification.request.content.data as { type?: string; callId?: string; conversationId?: string } | undefined;
+        const data = resp.notification.request.content.data as { type?: string; callId?: string; conversationId?: string; focus?: string } | undefined;
         if (act === 'reply' || act === 'read') {
           // Answered from the notification itself, without opening the app.
           if (data?.type === 'message' && data.conversationId && uid) {
@@ -96,7 +96,7 @@ export function PushBridge() {
           return;
         }
         if (data?.type === 'weee' || data?.type === 'wee_link') {
-          router.push((data.conversationId ? '/weee?conversationId=' + data.conversationId : '/me') as never);
+          router.push((data.conversationId ? '/weee?conversationId=' + data.conversationId + (data.focus ? '&focus=' + data.focus + '&t=' + Date.now() : '') : '/me') as never);
           return;
         }
         if (data?.type === 'workout-running' || data?.type === 'workout-done') {
