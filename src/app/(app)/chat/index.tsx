@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert, Pressable, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -49,6 +50,12 @@ function ChatList({ userId }: { userId: string }) {
 
   // Chats with a deactivated or rejected account leave the list. They return if the account is approved again.
   const [inactive, setInactive] = useState<Set<string>>(new Set());
+  // The list of hidden accounts is kept on the phone, so they are gone from the very first frame after opening.
+  useEffect(() => {
+    AsyncStorage.getItem('weeez.inactive').then((raw) => {
+      if (raw) setInactive((prev) => new Set([...prev, ...(JSON.parse(raw) as string[])]));
+    }).catch(() => {});
+  }, []);
   useEffect(() => {
     const ids = conversations.filter((x) => x.kind === 'direct' && x.other?.id).map((x) => x.other!.id);
     if (!ids.length) return;
@@ -58,7 +65,11 @@ function ChatList({ userId }: { userId: string }) {
       .select('id, status')
       .in('id', ids)
       .then(({ data }) => {
-        if (alive && data) setInactive(new Set(data.filter((r) => r.status && r.status !== 'approved').map((r) => r.id as string)));
+        if (alive && data) {
+          const next = new Set(data.filter((r) => r.status && r.status !== 'approved').map((r) => r.id as string));
+          setInactive(next);
+          AsyncStorage.setItem('weeez.inactive', JSON.stringify([...next])).catch(() => {});
+        }
       });
     return () => {
       alive = false;
