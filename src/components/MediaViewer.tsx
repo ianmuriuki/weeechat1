@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
-import { FlatList, Linking, Modal, Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '../lib/icons';
-import { supabase } from '../lib/supabase';
+import { downloadToGallery } from '../lib/saveMedia';
 import { useSignedUrl, type MediaRow } from '../lib/media';
 import { font } from '../theme/type';
 
@@ -41,6 +41,7 @@ export function MediaViewer({
   const { width, height } = useWindowDimensions();
   const [bars, setBars] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
+  const [saving, setSaving] = useState<number | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const open = index != null && items.length > 0;
   const current = open ? items[Math.min(index as number, items.length - 1)] : null;
@@ -53,14 +54,15 @@ export function MediaViewer({
   }
 
   async function download() {
-    if (!current) return;
+    if (!current || saving != null) return;
+    setSaving(0);
     try {
-      const { data, error } = await supabase.storage.from('chat_media').createSignedUrl(current.storage_path, 600, { download: current.name || true });
-      if (error || !data) throw error ?? new Error('No URL');
-      await Linking.openURL(data.signedUrl);
-      say('Saving to your downloads');
-    } catch {
-      say("Couldn't download. Check your connection.");
+      await downloadToGallery(current, setSaving);
+      say('Saved to your gallery');
+    } catch (e: any) {
+      say(/Allow Weeez/.test(e?.message ?? '') ? e.message : "Couldn't save. Check your connection.");
+    } finally {
+      setSaving(null);
     }
   }
 
@@ -106,7 +108,7 @@ export function MediaViewer({
               </View>
               {!note && (
                 <Pressable accessibilityRole="button" accessibilityLabel="Download photo" onPress={download} hitSlop={8} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
-                  <Icon name="download" size={24} color="#fff" />
+                  {saving != null ? <ActivityIndicator color="#fff" /> : <Icon name="download" size={24} color="#fff" />}
                 </Pressable>
               )}
             </View>

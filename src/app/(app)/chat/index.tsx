@@ -40,6 +40,7 @@ function ChatList({ userId }: { userId: string }) {
     if (last.kind === 'file') return 'File';
     if (last.kind === 'voice') return 'Voice message';
     if (last.kind === 'gif') return 'GIF';
+    if (last.kind === 'video') return 'Video';
     if (last.kind === 'sticker') return 'Sticker';
     return last.body ?? '';
   }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, PanResponder, Pressable, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
+import { VideoView, useVideoPlayer } from 'expo-video';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '../lib/icons';
@@ -176,6 +177,29 @@ function Cropper({ picked, onCancel, onDone }: { picked: Picked; onCancel: () =>
   );
 }
 
+// A video in the preview: plays with controls, and makes a small frame for the chat while you look.
+function VideoPane({ uri, width, onThumb }: { uri: string; width: number; onThumb: (thumbUri: string) => void }) {
+  const player = useVideoPlayer(uri);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const [thumb] = await player.generateThumbnailsAsync(0.5);
+        const ctx = ImageManipulator.manipulate(thumb as any);
+        const ref = await ctx.renderAsync();
+        const out = await ref.saveAsync({ compress: 0.7, format: SaveFormat.JPEG });
+        if (alive) onThumb(out.uri);
+      } catch {
+        // No frame is fine. The chat shows a plain dark card.
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [player]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <VideoView player={player} style={{ width, height: '100%' }} nativeControls contentFit="contain" />;
+}
+
 // Look at the photos before they go out. Swipe between them, crop or rotate, add a caption.
 export function SendPreview({ picks, toName, onCancel, onSend }: { picks: Picked[]; toName: string; onCancel: () => void; onSend: (items: Item[]) => void }) {
   const { c } = useTheme();
@@ -231,12 +255,16 @@ export function SendPreview({ picks, toName, onCancel, onSend }: { picks: Picked
             <Icon name="close" size={24} color="#fff" />
           </Pressable>
           <View style={{ flex: 1 }} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Rotate" disabled={busy} onPress={rotate} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center', opacity: busy ? 0.5 : 1 }}>
-            <Icon name="rotate" size={24} color="#fff" />
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Crop" disabled={busy} onPress={() => setCropping(true)} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center', opacity: busy ? 0.5 : 1 }}>
-            <Icon name="crop" size={24} color="#fff" />
-          </Pressable>
+          {cur.picked.kind !== 'video' && (
+            <>
+              <Pressable accessibilityRole="button" accessibilityLabel="Rotate" disabled={busy} onPress={rotate} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center', opacity: busy ? 0.5 : 1 }}>
+                <Icon name="rotate" size={24} color="#fff" />
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Crop" disabled={busy} onPress={() => setCropping(true)} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center', opacity: busy ? 0.5 : 1 }}>
+                <Icon name="crop" size={24} color="#fff" />
+              </Pressable>
+            </>
+          )}
           {items.length > 1 && (
             <Pressable accessibilityRole="button" accessibilityLabel="Remove this photo" onPress={remove} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
               <Icon name="trash" size={22} color="#fff" />
@@ -254,9 +282,13 @@ export function SendPreview({ picks, toName, onCancel, onSend }: { picks: Picked
             keyExtractor={(it, i) => it.picked.uri + i}
             getItemLayout={(_d, i) => ({ length: width, offset: width * i, index: i })}
             onMomentumScrollEnd={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
-            renderItem={({ item }) => (
+            renderItem={({ item, index: at }) => (
               <View style={{ width, height: imgH, alignItems: 'center', justifyContent: 'center' }}>
-                <Image source={{ uri: item.picked.uri }} style={{ width, height: '100%' }} contentFit="contain" />
+                {item.picked.kind === 'video' ? (
+                  <VideoPane uri={item.picked.uri} width={width} onThumb={(thumbUri) => setItems((prev) => prev.map((it, k) => (k === at ? { ...it, picked: { ...it.picked, thumbUri } } : it)))} />
+                ) : (
+                  <Image source={{ uri: item.picked.uri }} style={{ width, height: '100%' }} contentFit="contain" />
+                )}
               </View>
             )}
           />
@@ -275,7 +307,7 @@ export function SendPreview({ picks, toName, onCancel, onSend }: { picks: Picked
                 }}
                 style={{ width: 46, height: 46, borderRadius: 8, overflow: 'hidden', borderWidth: i === index ? 2 : 0, borderColor: '#fff', opacity: i === index ? 1 : 0.6 }}
               >
-                <Image source={{ uri: it.picked.uri }} style={{ width: 46, height: 46 }} contentFit="cover" />
+                <Image source={{ uri: it.picked.thumbUri ?? it.picked.uri }} style={{ width: 46, height: 46 }} contentFit="cover" />
               </Pressable>
             ))}
           </View>
@@ -299,6 +331,7 @@ export function SendPreview({ picks, toName, onCancel, onSend }: { picks: Picked
               style={{ color: '#fff', fontSize: 16, fontFamily: font.regular, paddingVertical: 10 }}
             />
           </View>
+          {cur.picked.kind !== 'video' && (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={cur.twice ? 'View twice is on' : 'View twice is off'}
@@ -308,6 +341,7 @@ export function SendPreview({ picks, toName, onCancel, onSend }: { picks: Picked
             <Icon name={cur.twice ? 'eye' : 'eyeOff'} size={18} color={cur.twice ? '#000' : '#fff'} />
             <Text style={{ color: cur.twice ? '#000' : '#fff', fontSize: 13, fontFamily: font.semibold }}>View twice</Text>
           </Pressable>
+          )}
           <Pressable accessibilityRole="button" accessibilityLabel={'Send to ' + toName} disabled={busy} onPress={() => onSend(items)} style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: c.primary, opacity: busy ? 0.6 : 1 }}>
             <Icon name="send" size={22} color="#fff" />
           </Pressable>

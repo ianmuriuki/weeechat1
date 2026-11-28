@@ -10,7 +10,7 @@ import { useTheme } from '../hooks/useTheme';
 import { supabase } from '../lib/supabase';
 import * as Clipboard from 'expo-clipboard';
 import { fetchMessages, fetchReactions, getConversationId, MESSAGE_COLS, type Message, type Profile, type Reaction } from '../lib/chat';
-import { fetchMedia, getSignedUrl, pickDocument, pickFromCamera, pickFromGallery, uploadMedia, type MediaRow, type Picked } from '../lib/media';
+import { fetchMedia, getSignedUrl, pickDocument, pickFromCamera, pickFromGallery, readBytes, uploadMedia, type MediaRow, type Picked } from '../lib/media';
 import { useUnread } from '../lib/unread';
 import { useInbox } from '../lib/inbox';
 import { useCall } from '../lib/call';
@@ -24,6 +24,8 @@ import { Avatar, IconButton } from '../components/Primitives';
 import { MessageBubble, timeLabel } from '../components/MessageBubble';
 import { AlbumBubble } from '../components/AlbumBubble';
 import { QuoteThumb } from '../components/QuoteThumb';
+import { VideoBubble } from '../components/VideoBubble';
+import { VideoViewer } from '../components/VideoViewer';
 import { CallLogRow } from '../components/CallLogRow';
 import { AttachmentSheet, type AttachSource } from '../components/AttachmentSheet';
 import { MediaViewer } from '../components/MediaViewer';
@@ -96,6 +98,7 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
   const [pendingPicks, setPendingPicks] = useState<Picked[]>([]);
   const [preparing, setPreparing] = useState(false);
   const [single, setSingle] = useState<{ media: MediaRow; note: string } | null>(null);
+  const [playing, setPlaying] = useState<{ source: string; media: MediaRow } | null>(null);
   const [reactions, setReactions] = useState<Reaction[]>([]);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [menuMsg, setMenuMsg] = useState<Message | null>(null);
@@ -604,7 +607,7 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
     if (!convId) return;
     const client_id = existing?.client_id ?? uuid();
     const mediaId = existing?.local?.mediaId ?? uuid();
-    const kind = picked.kind === 'image' ? 'image' : picked.kind === 'audio' ? 'voice' : 'file';
+    const kind = picked.kind === 'image' ? 'image' : picked.kind === 'video' ? 'video' : picked.kind === 'audio' ? 'voice' : 'file';
     const caption = (existing ? (existing.body ?? '') : (opts?.caption ?? '')).trim();
     const maxViews = existing ? existing.max_views : (opts?.twice && kind === 'image' ? 2 : null);
     setError('');
@@ -629,12 +632,23 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
     scrollToBottom();
     try {
       const row = await uploadMedia({ conversationId: convId, userId, mediaId, picked });
+      // The small preview frame goes up beside the video so the other phone can show it before downloading.
+      let meta: { tp: string } | undefined;
+      if (kind === 'video' && picked.thumbUri) {
+        try {
+          const tp = convId + '/' + mediaId + '_t.jpg';
+          const up = await supabase.storage.from('chat_media').upload(tp, await readBytes(picked.thumbUri), { contentType: 'image/jpeg', upsert: true });
+          if (!up.error) meta = { tp };
+        } catch {
+          // The video still sends without a preview frame.
+        }
+      }
       requested.current.add(row.id);
       setMediaMap((prev) => ({ ...prev, [row.id]: row }));
       const { data, error: err } = await supabase
         .from('messages')
         .upsert(
-          { conversation_id: convId, sender_id: userId, client_id, kind, body: caption || null, media_id: mediaId, max_views: maxViews },
+          { conversation_id: convId, sender_id: userId, client_id, kind, body: caption || null, media_id: mediaId, max_views: maxViews, ...(meta ? { meta } : {}) },
           { onConflict: 'sender_id,client_id', ignoreDuplicates: true },
         )
         .select(MESSAGE_COLS);
@@ -684,6 +698,7 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
     if (m.kind === 'voice') return 'Voice message';
     if (m.kind === 'gif') return 'GIF';
     if (m.kind === 'sticker') return 'Sticker';
+    if (m.kind === 'video') return m.body ? 'Video: ' + m.body : 'Video';
     return m.body ?? '';
   }
 
@@ -701,6 +716,7 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
     if (m.deleted_at) return null;
     if (m.kind === 'image' && m.media_id && !m.max_views) return mediaMap[m.media_id]?.storage_path ?? null;
     if (m.kind === 'gif' || m.kind === 'sticker') return ((m as any).meta?.u as string | undefined) ?? null;
+    if (m.kind === 'video') return ((m as any).meta?.tp as string | undefined) ?? null;
     return null;
   }
 
@@ -965,6 +981,21 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
     setSingle({ media, note: left == null ? 'Your photo' : left > 0 ? left + (left === 1 ? ' view left' : ' views left') : 'Last view' });
   }
 
+  async function playVideo(m: Message, localUri: string | null) {
+    if (m.pending || !m.media_id) return;
+    const row = mediaMap[m.media_id];
+    if (!row) return;
+    if (localUri) {
+      setPlaying({ source: localUri, media: row });
+      return;
+    }
+    try {
+      setPlaying({ source: await getSignedUrl(row.storage_path), media: row });
+    } catch {
+      setError("Couldn't open that video.");
+    }
+  }
+
   async function openMedia(m: Message) {
     if (m.pending || !m.media_id) return;
     if (m.kind === 'image' && m.max_views) {
@@ -1208,7 +1239,19 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
                   <View style={{ flex: 1, height: 1, backgroundColor: c.primary, opacity: 0.45 }} />
                 </View>
               )}
-              {albums.head.has(item.client_id) ? (
+              {item.kind === 'video' && !item.deleted_at ? (
+                <SwipeToReply enabled={!item.pending && !item.id.startsWith('local-')} onReply={() => startReply(item)}>
+                  <VideoBubble
+                    message={item}
+                    media={item.media_id ? mediaMap[item.media_id] : undefined}
+                    local={item.local?.picked}
+                    mine={mine}
+                    reactions={reactionSummary(item)}
+                    onPlay={(localUri) => void playVideo(item, localUri)}
+                    onLongPress={() => setMenuMsg(item)}
+                  />
+                </SwipeToReply>
+              ) : albums.head.has(item.client_id) ? (
                 <SwipeToReply enabled onReply={() => startReply((albums.head.get(item.client_id) as Message[])[0])}>
                   <AlbumBubble items={albums.head.get(item.client_id) as Message[]} mediaMap={mediaMap} mine={mine} reactions={albumReactions(albums.head.get(item.client_id) as Message[])} onOpen={(m) => openMedia(m)} onLongPress={(m) => { if (!m.deleted_at) setMenuMsg(m); }} />
                 </SwipeToReply>
@@ -1429,6 +1472,7 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
         />
       )}
       <MediaViewer items={images} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} info={mediaInfo} onReply={replyToMedia} />
+      <VideoViewer source={playing?.source ?? null} media={playing?.media} onClose={() => setPlaying(null)} />
       <MediaViewer items={single ? [single.media] : []} index={single ? 0 : null} onIndex={() => {}} onClose={() => setSingle(null)} note={single?.note} info={mediaInfo} />
     </View>
   );

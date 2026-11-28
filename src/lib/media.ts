@@ -7,6 +7,8 @@ import { supabase } from './supabase';
 
 export const MAX_BYTES = 25 * 1024 * 1024;
 export const MAX_PHOTOS = 10;
+// Videos go up exactly as recorded. Keep this at or under the upload limit of the Supabase project.
+export const VIDEO_MAX = 50 * 1024 * 1024;
 const BUCKET = 'chat_media';
 
 export type MediaRow = {
@@ -32,8 +34,9 @@ export type Picked = {
   size: number;
   width: number | null;
   height: number | null;
-  kind: 'image' | 'audio' | 'file';
+  kind: 'image' | 'audio' | 'file' | 'video';
   data: Uint8Array;
+  thumbUri?: string;
   durationMs?: number;
   waveform?: number[];
 };
@@ -86,9 +89,28 @@ async function prepareImage(asset: ImagePicker.ImagePickerAsset): Promise<Picked
   };
 }
 
+async function prepareVideo(asset: ImagePicker.ImagePickerAsset): Promise<Picked> {
+  const limit = Math.round(VIDEO_MAX / 1048576) + ' MB';
+  if (asset.fileSize && asset.fileSize > VIDEO_MAX) throw new Error('That video is over ' + limit + '. Pick a shorter one.');
+  const data = await readBytes(asset.uri);
+  if (data.byteLength > VIDEO_MAX) throw new Error('That video is over ' + limit + '. Pick a shorter one.');
+  const base = asset.fileName ?? 'video.mp4';
+  return {
+    uri: asset.uri,
+    name: /\.[a-z0-9]{2,4}$/i.test(base) ? base : base + '.mp4',
+    mime: asset.mimeType ?? 'video/mp4',
+    size: data.byteLength,
+    width: asset.width,
+    height: asset.height,
+    kind: 'video',
+    data,
+    durationMs: asset.duration ?? undefined,
+  };
+}
+
 export async function pickFromGallery(onPrepare?: () => void): Promise<Picked[]> {
   const res = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: ['images'],
+    mediaTypes: ['images', 'videos'],
     allowsMultipleSelection: true,
     selectionLimit: MAX_PHOTOS,
     quality: 1,
@@ -96,16 +118,16 @@ export async function pickFromGallery(onPrepare?: () => void): Promise<Picked[]>
   if (res.canceled) return [];
   onPrepare?.();
   const out: Picked[] = [];
-  for (const asset of res.assets) out.push(await prepareImage(asset));
+  for (const asset of res.assets) out.push(asset.type === 'video' ? await prepareVideo(asset) : await prepareImage(asset));
   return out;
 }
 
 export async function pickFromCamera(): Promise<Picked | null> {
   const perm = await ImagePicker.requestCameraPermissionsAsync();
   if (!perm.granted) throw new Error('Camera access is off. Turn it on in your phone settings.');
-  const res = await ImagePicker.launchCameraAsync({ quality: 1 });
+  const res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images', 'videos'], quality: 1 });
   if (res.canceled) return null;
-  return prepareImage(res.assets[0]);
+  return res.assets[0].type === 'video' ? prepareVideo(res.assets[0]) : prepareImage(res.assets[0]);
 }
 
 export async function pickDocument(): Promise<Picked | null> {
