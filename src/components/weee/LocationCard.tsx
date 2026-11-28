@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { supabase } from '../../lib/supabase';
 import { font } from '../../theme/type';
-import { BLOCK_INK } from '../../theme/weee';
+import { useWeee } from '../../theme/weee';
 import { Card } from './Card';
 
 type Row = { user_id: string; lat: number; lng: number; accuracy: number | null; updated_at: string };
@@ -35,6 +35,7 @@ function ago(iso: string) {
 
 // How far apart you two are. Both people have to share. Location updates while the app is open.
 export function LocationCard({ userId, partnerId, partnerName, wide }: { userId: string; partnerId: string; partnerName: string | null; wide?: boolean }) {
+  const { w } = useWeee();
   const [mine, setMine] = useState<Row | null>(null);
   const [theirs, setTheirs] = useState<Row | null>(null);
   const [busy, setBusy] = useState(false);
@@ -156,50 +157,51 @@ export function LocationCard({ userId, partnerId, partnerName, wide }: { userId:
 
   const both = mine && theirs;
   const dist = both ? meters(mine, theirs) : null;
-  const ink = BLOCK_INK;
+
+  const big = dist != null ? distanceText(dist) : null;
+  const line =
+    mine && theirs && dist != null
+      ? dist < 100
+        ? 'You are in the same place.'
+        : 'apart'
+      : mine
+        ? first + " hasn't shared their location yet."
+        : theirs
+          ? first + ' is sharing. Turn yours on to see the distance.'
+          : 'Share your locations to see how far apart you are.';
 
   return (
-    <Card tone="mint" glow pad={wide ? 28 : 22}>
-      <View style={{ alignSelf: 'flex-start', height: 24, paddingHorizontal: 10, borderRadius: 12, justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.12)' }}>
-        <Text style={{ color: ink, fontSize: 11, fontFamily: font.semibold }}>Distance</Text>
+    <Card tone="card" pad={wide ? 28 : 22}>
+      <View style={{ alignSelf: 'flex-start', height: 24, paddingHorizontal: 10, borderRadius: 12, justifyContent: 'center', backgroundColor: w.ink + '14' }}>
+        <Text style={{ color: w.ink, fontSize: 11, fontFamily: font.semibold }}>Distance</Text>
       </View>
-      {mine && theirs && dist != null ? (
-        <>
-          <Text accessibilityLabel={'You are ' + distanceText(dist) + ' apart'} style={{ color: ink, fontSize: 52, lineHeight: 56, fontFamily: font.semibold, letterSpacing: -1.4, marginTop: 12 }}>{distanceText(dist)}</Text>
-          <Text style={{ color: ink, opacity: 0.8, fontSize: 14, fontFamily: font.regular, marginTop: 2 }}>
-            {dist < 100 ? 'You are in the same place.' : 'between you and ' + first + '.'}
-          </Text>
-          <Text style={{ color: ink, opacity: 0.65, fontSize: 12, fontFamily: font.regular, marginTop: 10 }}>
-            {first + ' updated ' + ago(theirs.updated_at) + '. You updated ' + ago(mine.updated_at) + '.'}
-          </Text>
-        </>
-      ) : mine ? (
-        <Text style={{ color: ink, fontSize: 20, lineHeight: 26, fontFamily: font.semibold, marginTop: 12 }}>
-          {'Waiting for ' + first + ' to share their location.'}
-        </Text>
-      ) : theirs ? (
-        <Text style={{ color: ink, fontSize: 20, lineHeight: 26, fontFamily: font.semibold, marginTop: 12 }}>
-          {first + ' is sharing. Share yours to see how far apart you are.'}
+      {big && dist != null && dist >= 100 ? (
+        <Text accessibilityLabel={'You are ' + big + ' apart'} style={{ color: w.ink, fontSize: 44, lineHeight: 48, fontFamily: font.semibold, letterSpacing: -1.2, marginTop: 12 }}>
+          {big}
+          <Text style={{ fontSize: 18, fontFamily: font.regular, letterSpacing: 0, opacity: 0.7 }}>{'  ' + line}</Text>
         </Text>
       ) : (
-        <Text style={{ color: ink, fontSize: 20, lineHeight: 26, fontFamily: font.semibold, marginTop: 12 }}>
-          See how far apart you are. You both need to share your location.
-        </Text>
+        <Text style={{ color: w.ink, fontSize: 22, lineHeight: 28, fontFamily: font.semibold, letterSpacing: -0.4, marginTop: 12 }}>{line}</Text>
       )}
-      {message ? <Text style={{ color: ink, fontSize: 13, fontFamily: font.regular, marginTop: 10 }}>{message}</Text> : null}
-      <View style={{ flexDirection: 'row', marginTop: 16 }}>
+      {mine && theirs ? (
+        <Text style={{ color: w.ink, opacity: 0.6, fontSize: 13, fontFamily: font.regular, marginTop: 8 }}>
+          {first + ' updated ' + ago(theirs.updated_at) + '. You updated ' + ago(mine.updated_at) + '.'}
+        </Text>
+      ) : null}
+      {message ? <Text style={{ color: w.ink, opacity: 0.75, fontSize: 13, fontFamily: font.regular, marginTop: 10 }}>{message}</Text> : null}
+      <View style={{ flexDirection: 'row', marginTop: 18 }}>
         {mine ? (
-          <Pressable accessibilityRole="button" disabled={busy} onPress={stop} style={{ minHeight: 44, paddingHorizontal: 18, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.14)', opacity: busy ? 0.6 : 1 }}>
-            <Text style={{ color: ink, fontSize: 14, fontFamily: font.semibold }}>Stop sharing</Text>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={stop} style={{ minHeight: 48, paddingHorizontal: 20, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: w.ink + '14', opacity: busy ? 0.6 : 1 }}>
+            <Text style={{ color: w.ink, fontSize: 14, fontFamily: font.semibold }}>Stop sharing</Text>
           </Pressable>
         ) : (
-          <Pressable accessibilityRole="button" disabled={busy} onPress={start} style={{ minHeight: 44, paddingHorizontal: 18, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: ink, opacity: busy ? 0.6 : 1 }}>
-            <Text style={{ color: '#fff', fontSize: 14, fontFamily: font.semibold }}>Share my location</Text>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={start} style={{ minHeight: 48, paddingHorizontal: 20, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: w.ink, opacity: busy ? 0.6 : 1 }}>
+            <Text style={{ color: w.paper, fontSize: 14, fontFamily: font.semibold }}>Share my location</Text>
           </Pressable>
         )}
       </View>
-      <Text style={{ color: ink, opacity: 0.6, fontSize: 11, fontFamily: font.regular, marginTop: 12 }}>
-        Only the two of you can see this. It updates while Weeez is open.
+      <Text style={{ color: w.ink, opacity: 0.5, fontSize: 12, fontFamily: font.regular, marginTop: 14 }}>
+        Only the two of you can see this. It updates while the app is open.
       </Text>
     </Card>
   );

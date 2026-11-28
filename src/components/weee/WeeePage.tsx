@@ -925,23 +925,23 @@ export function WeeePage({ link }: { link: WeeLink }) {
   // ---------- layout
   const row = (children: ReactNode) => <View style={{ flexDirection: 'row', gap: 12, alignItems: 'stretch' }}>{children}</View>;
   const fociOf: string[][] = wide
-    ? [[], [], [], [], ['checkin', 'nudge'], ['plans', 'tasks'], ['move', 'question'], []]
-    : [[], [], [], [], ['checkin'], ['nudge'], ['plans'], ['tasks'], ['move'], ['question'], []];
+    ? [[], [], [], ['checkin', 'nudge'], ['plans', 'tasks'], ['move', 'question'], [], []]
+    : [[], [], [], ['checkin'], ['nudge'], ['plans'], ['tasks'], ['move'], ['question'], [], []];
   const locationCard = <LocationCard userId={uid} partnerId={link.partner_id} partnerName={link.partner_name} wide={wide} />;
   const content: ReactNode[] = wide
     ? [
         header, strip,
         row(<><View style={{ flex: 1.7 }}>{heroCard}</View><View style={{ flex: 1 }}>{daysCard}</View></>),
-        locationCard,
         row(<><View style={{ flex: 1.7 }}>{checkinCard}</View><View style={{ flex: 1 }}>{nudgeCard}</View></>),
         row(<><View style={{ flex: 1 }}>{plansBlock}</View><View style={{ flex: 1 }}>{tasksCard}</View></>),
         row(<><View style={{ flex: 1.7 }}>{moveCard}</View><View style={{ flex: 1 }}>{questionCard}</View></>),
+        locationCard,
         weekCard,
       ]
     : [
-        header, strip, heroCard, locationCard, checkinCard,
+        header, strip, heroCard, checkinCard,
         row(<><View style={{ flex: 1 }}>{daysCard}</View><View style={{ flex: 1 }}>{nudgeCard}</View></>),
-        plansBlock, tasksCard, moveCard, questionCard, weekCard,
+        plansBlock, tasksCard, moveCard, questionCard, locationCard, weekCard,
       ];
 
   return (
