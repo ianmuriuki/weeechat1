@@ -12,7 +12,7 @@ function Player({ source }: { source: string }) {
     p.loop = false;
     p.play();
   });
-  return <VideoView player={player} style={{ flex: 1 }} nativeControls contentFit="contain" allowsFullscreen />;
+  return <VideoView player={player} style={{ flex: 1 }} nativeControls contentFit="contain" />;
 }
 
 // Full screen video with the phone's own playback controls. Back closes, the arrow saves to the gallery.
