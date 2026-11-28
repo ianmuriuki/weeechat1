@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -47,15 +47,34 @@ function ChatList({ userId }: { userId: string }) {
     else load();
   }
 
+  // Chats with a deactivated or rejected account leave the list. They return if the account is approved again.
+  const [inactive, setInactive] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    const ids = conversations.filter((x) => x.kind === 'direct' && x.other?.id).map((x) => x.other!.id);
+    if (!ids.length) return;
+    let alive = true;
+    supabase
+      .from('profiles')
+      .select('id, status')
+      .in('id', ids)
+      .then(({ data }) => {
+        if (alive && data) setInactive(new Set(data.filter((r) => r.status && r.status !== 'approved').map((r) => r.id as string)));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [conversations]);
+
   const visibleConversations = useMemo(() => {
     const text = query.trim().toLowerCase();
     return conversations.filter((conversation) => {
+      if (conversation.kind === 'direct' && conversation.other?.id && inactive.has(conversation.other.id)) return false;
       const name = conversation.kind === 'direct' ? conversation.other?.display_name ?? 'Chat' : conversation.title ?? 'Group chat';
       const matchesQuery = !text || name.toLowerCase().includes(text) || preview(conversation.last).toLowerCase().includes(text);
       const matchesFilter = filter === 'all' || (filter === 'unread' ? conversation.unread > 0 : conversation.kind === 'group');
       return matchesQuery && matchesFilter;
     });
-  }, [conversations, filter, query]);
+  }, [conversations, filter, query, inactive]);
 
   return (
     <View style={{ flex: 1, backgroundColor: c.surface, paddingTop: insets.top }}>
