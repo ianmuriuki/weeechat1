@@ -91,15 +91,44 @@ Names are from the live database. Purposes come from the name and from the migra
 ### Other
 * `touch_updated_at`: trigger function that keeps `updated_at` current.
 
-## Policies (partial)
+## Policies
 
-The policy listing I received stopped partway, so only these are confirmed:
+Every policy in the `public` schema, by table. Which rows each policy allows is defined in the migrations. Read the policy itself for the exact condition.
 
-* `account_features_select`, `calls_select`, `members_select`, `members_update`, `conversations_select`
-* `friendships_insert`, `friendships_select`, `friendships_update`, `invites_select`
-* `me_checkins_select`, `me_habits_delete`, `me_habits_insert`, `me_habits_select`, `me_moves_insert`, `me_moves_select`, `me_plans_delete`, `me_plans_insert`, `me_plans_select`, `me_tasks_delete`
+| Table | Select | Insert | Update | Delete |
+| --- | --- | --- | --- | --- |
+| `account_features` | yes | | | |
+| `calls` | yes | | | |
+| `conversations` | yes | | | |
+| `conversation_members` | yes | | yes | |
+| `friendships` | yes | yes | yes | |
+| `invites` | yes | | | |
+| `media` | yes | yes | | yes |
+| `messages` | yes | yes | yes | |
+| `profiles` | yes | | yes | |
+| `reactions` | yes | yes | yes | yes |
+| `wee_links` | yes | | | |
+| `wee_link_features` | yes | | | |
+| `wee_locations` | yes | | | |
+| `wee_questions` | yes | | | |
+| `weee_answers` | yes | yes | | |
+| `weee_checkins` | yes | | | |
+| `weee_marks` | yes | | | |
+| `weee_moves` | yes | yes | | |
+| `weee_nudges` | yes | yes | | |
+| `weee_plans` | yes | yes | | yes |
+| `weee_settings` | yes | | | |
+| `weee_tasks` | yes | yes | yes | yes |
+| `me_checkins` | yes | | | |
+| `me_habits` | yes | yes | | yes |
+| `me_moves` | yes | yes | | |
+| `me_plans` | yes | yes | | yes |
+| `me_tasks` | yes | yes | yes | yes |
 
-Policies for the remaining tables (media, messages, profiles, reactions, the Wee tables and others) still need to be listed.
+What the empty cells mean:
+* A table with only a select policy is changed through a function, not directly by the app. Examples: `wee_links` (link functions), `wee_locations` (`set_my_location`), `weee_checkins` (`save_checkin`), `weee_marks` (`set_wee_mark`), `weee_settings` (`save_together_since`), `profiles` insert (`handle_new_user`).
+* `messages` has no delete policy. The app cannot remove a message row. Deleting a message sets `deleted_at`.
+* `weee_plans` has no update policy. A plan is finished through `weee_marks`, and `done_at` is set by the database.
 
 ## Rules worth knowing
 
