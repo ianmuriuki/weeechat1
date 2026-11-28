@@ -7,6 +7,8 @@ import { supabase } from './supabase';
 export type OwnProfile = { display_name: string; avatar_path: string | null; status: 'pending' | 'approved' | 'rejected'; is_admin: boolean };
 type Ctx = { session: Session | null; profile: OwnProfile | null; loading: boolean; needsProfile: boolean; refreshProfile: () => Promise<void> };
 
+const STORE_KEY = 'sb-' + new URL(process.env.EXPO_PUBLIC_SUPABASE_URL as string).hostname.split('.')[0] + '-auth-token';
+
 const SessionContext = createContext<Ctx>({ session: null, profile: null, loading: true, needsProfile: false, refreshProfile: async () => {} });
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -15,17 +17,61 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // undefined means not loaded yet, null means the profile could not be read.
   const [profile, setProfile] = useState<OwnProfile | null | undefined>(undefined);
   const uid = session?.user.id;
+  const offlineSession = useRef(false);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setSessionLoading(false);
-    });
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => {
+    // With no internet and an old login token, getSession cannot refresh it and answers "no session".
+    // The saved login is still valid, so open the app with it and refresh the token once we are online.
+    async function saved(): Promise<Session | null> {
+      try {
+        const raw = await AsyncStorage.getItem(STORE_KEY);
+        if (!raw) return null;
+        const s = JSON.parse(raw);
+        return s && s.user && s.refresh_token ? (s as Session) : null;
+      } catch {
+        return null;
+      }
+    }
+    supabase.auth
+      .getSession()
+      .then(async ({ data, error }) => {
+        let s = data.session;
+        if (!s && error) {
+          s = await saved();
+          offlineSession.current = !!s;
+        }
+        setSession(s);
+        setSessionLoading(false);
+      })
+      .catch(async () => {
+        const s = await saved();
+        offlineSession.current = !!s;
+        setSession(s);
+        setSessionLoading(false);
+      });
+    const { data: sub } = supabase.auth.onAuthStateChange((e, s) => {
+      // Only a real sign out clears the login. A failed refresh while offline must not.
+      if (!s && e !== 'SIGNED_OUT') return;
+      if (s) offlineSession.current = false;
       setSession(s);
       if (!s) setProfile(null);
     });
-    return () => sub.subscription.unsubscribe();
+    const retry = setInterval(() => {
+      if (!offlineSession.current) return;
+      supabase.auth
+        .getSession()
+        .then(({ data }) => {
+          if (data.session) {
+            offlineSession.current = false;
+            setSession(data.session);
+          }
+        })
+        .catch(() => {});
+    }, 10000);
+    return () => {
+      clearInterval(retry);
+      sub.subscription.unsubscribe();
+    };
   }, []);
 
   const refreshProfile = useCallback(async () => {

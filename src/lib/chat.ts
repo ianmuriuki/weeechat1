@@ -55,6 +55,7 @@ export type Profile = {
   status_text: string;
   avatar_path: string | null;
   last_seen_at: string | null;
+  status?: string;
 };
 
 export async function fetchProfiles(): Promise<Profile[]> {
@@ -95,7 +96,7 @@ export async function fetchConversationSummaries(userId: string): Promise<Conver
 
   const otherIds = [...new Set((members ?? []).map((row) => row.user_id))];
   const { data: profiles, error: profileError } = otherIds.length
-    ? await supabase.from('profiles').select('id, username, display_name, status_text, avatar_path, last_seen_at').in('id', otherIds)
+    ? await supabase.from('profiles').select('id, username, display_name, status_text, avatar_path, last_seen_at, status').in('id', otherIds)
     : { data: [], error: null };
   if (profileError) throw profileError;
   const clearedAtByConversation = new Map<string, string>();

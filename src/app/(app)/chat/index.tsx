@@ -150,7 +150,7 @@ function ChatList({ userId }: { userId: string }) {
                 onLongPress={() => Alert.alert(name, undefined, [{ text: conversation.pinned_at ? 'Unpin chat' : 'Pin chat', onPress: () => void togglePin(conversation.id, !conversation.pinned_at) }, { text: 'Cancel', style: 'cancel' }])}
                 style={({ pressed }) => ({ minHeight: 76, paddingVertical: 10, paddingHorizontal: space[5], flexDirection: 'row', alignItems: 'center', gap: space[3], backgroundColor: pressed ? c.hover : 'transparent' })}
               >
-                <Avatar name={name} color={c.avatarIann} path={conversation.kind === 'direct' ? conversation.other?.avatar_path : conversation.avatar_path} />
+                <Avatar viewable name={name} color={c.avatarIann} path={conversation.kind === 'direct' ? conversation.other?.avatar_path : conversation.avatar_path} />
                 <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[2] }}>
                     <View style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>

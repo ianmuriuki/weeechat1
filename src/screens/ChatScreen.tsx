@@ -17,6 +17,7 @@ import { useCall } from '../lib/call';
 import { clearNotifications } from '../lib/push';
 import { enqueueText, flushOutbox, onOutbox, queuedFor, queuedToMessage } from '../lib/outbox';
 import { readCache, writeCache } from '../lib/cache';
+import { getConversationClearedAt } from '../lib/conversationActions';
 import { Icon } from '../lib/icons';
 import { WeeChatButton } from '../components/weee/WeeChatButton';
 import { Avatar, IconButton } from '../components/Primitives';
@@ -179,6 +180,41 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
   }, []);
 
   // Messages can arrive while the app sleeps or the connection is down. Pull the latest when we are back.
+  // Older messages load as you scroll up, so the whole history is there from the first message.
+  const olderBusy = useRef(false);
+  const [noMore, setNoMore] = useState(false);
+  const loadOlder = useCallback(async () => {
+    const id = convRef.current;
+    if (!id || olderBusy.current || noMore) return;
+    const oldest = [...messages].reverse().find((m) => !m.pending && !m.failed && !m.id.startsWith('local-') && !m.id.startsWith('call-'));
+    if (!oldest) return;
+    olderBusy.current = true;
+    try {
+      const { data, error: err } = await supabase
+        .from('messages')
+        .select(MESSAGE_COLS)
+        .eq('conversation_id', id)
+        .lt('created_at', oldest.created_at)
+        .order('created_at', { ascending: false })
+        .limit(100);
+      if (err) throw err;
+      const cleared = await getConversationClearedAt(id);
+      const older = ((data ?? []) as Message[]).filter((m) => !cleared || m.created_at > cleared);
+      if ((data ?? []).length < 100) setNoMore(true);
+      if (older.length) {
+        setMessages((prev) => {
+          const map = new Map(prev.map((x) => [x.client_id, x] as const));
+          for (const m of older) if (!map.has(m.client_id)) map.set(m.client_id, m);
+          return Array.from(map.values()).sort((a, b) => b.created_at.localeCompare(a.created_at));
+        });
+      }
+    } catch {
+      // Offline or a bad connection: the next scroll to the top tries again.
+    } finally {
+      olderBusy.current = false;
+    }
+  }, [messages, noMore]);
+
   const syncLatest = useCallback(async () => {
     const id = convRef.current;
     if (!id) return;
@@ -383,7 +419,7 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
   useEffect(() => {
     if (!convId || loading) return;
     const t = setTimeout(() => {
-      const keep = messages.filter((m) => !m.pending && !m.failed && !m.id.startsWith('local-') && !m.id.startsWith('call-')).slice(0, 100);
+      const keep = messages.filter((m) => !m.pending && !m.failed && !m.id.startsWith('local-') && !m.id.startsWith('call-')).slice(0, 300);
       if (keep.length || profiles.length) writeCache('chat.' + convId, { messages: keep, profiles });
     }, 800);
     return () => clearTimeout(t);
@@ -842,6 +878,22 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
     }
   }
 
+  function mediaInfo(media: MediaRow): { title: string; subtitle: string } | null {
+    const m = messages.find((x) => x.media_id === media.id);
+    if (!m) return null;
+    const d = new Date(m.created_at);
+    const day0 = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const diff = Math.round((day0(new Date()) - day0(d)) / 86400000);
+    const hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    const dayLabel = diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+    return { title: m.sender_id === userId ? 'You' : partner ? partnerName : 'Photo', subtitle: dayLabel + ', ' + hm };
+  }
+
+  function replyToMedia(media: MediaRow) {
+    const m = messages.find((x) => x.media_id === media.id);
+    if (m) startReply(m);
+  }
+
   // Photos with a view limit stay out of the swipe gallery.
   const images = useMemo(
     () =>
@@ -1023,6 +1075,8 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
       <FlatList
         ref={listRef}
         inverted
+        onEndReached={() => void loadOlder()}
+        onEndReachedThreshold={0.6}
         onScroll={onListScroll}
         scrollEventThrottle={16}
         data={timeline}
@@ -1181,6 +1235,10 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
           value={text}
           onChangeText={onChangeText}
           multiline
+          autoCapitalize="sentences"
+          autoCorrect
+          spellCheck
+          keyboardType="default"
           onKeyPress={(e: any) => {
             if (Platform.OS === 'web' && e.nativeEvent.key === 'Enter' && !e.nativeEvent.shiftKey) {
               e.preventDefault();
@@ -1292,8 +1350,8 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
           }}
         />
       )}
-      <MediaViewer items={images} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />
-      <MediaViewer items={single ? [single.media] : []} index={single ? 0 : null} onIndex={() => {}} onClose={() => setSingle(null)} note={single?.note} />
+      <MediaViewer items={images} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} info={mediaInfo} onReply={replyToMedia} />
+      <MediaViewer items={single ? [single.media] : []} index={single ? 0 : null} onIndex={() => {}} onClose={() => setSingle(null)} note={single?.note} info={mediaInfo} />
     </View>
   );
 }

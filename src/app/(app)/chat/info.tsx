@@ -196,7 +196,7 @@ export default function ChatInfo() {
         ) : conversation ? (
           <>
             <View style={{ alignItems: 'center', paddingTop: space[6], paddingBottom: space[5], gap: space[2] }}>
-              <Avatar name={name} diameter={112} color={c.avatarIann} path={avatarPath} />
+              <Avatar viewable name={name} diameter={112} color={c.avatarIann} path={avatarPath} />
               <Text style={{ color: c.text, fontSize: fontSize.title, fontFamily: font.semibold }}>{name}</Text>
               {person?.username && <Text style={{ color: c.textSecondary, fontSize: fontSize.body, fontFamily: font.regular }}>{'@' + person.username}</Text>}
               {!!person?.status_text && <Text style={{ color: c.textSecondary, fontSize: fontSize.label, fontFamily: font.regular }}>{person.status_text}</Text>}
