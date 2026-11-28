@@ -12,6 +12,7 @@ import { parseGif } from '../lib/giphy';
 import { useSignedUrl, type MediaRow } from '../lib/media';
 import { radius, fontSize, lineHeight } from '../theme/tokens';
 import { font } from '../theme/type';
+import { QuoteThumb } from './QuoteThumb';
 
 export function timeLabel(iso: string) {
   const d = new Date(iso);
@@ -207,7 +208,7 @@ export function MessageBubble({
   onRetry: () => void;
   onOpen: () => void;
   onLongPress?: () => void;
-  quote?: { name: string; text: string; bar: string; onPress: () => void } | null;
+  quote?: { name: string; text: string; bar: string; thumb?: string | null; onPress: () => void } | null;
   reactions?: { emojis: string[]; total: number } | null;
   bare?: boolean;
   senderName?: string;
@@ -256,10 +257,11 @@ export function MessageBubble({
           style={{ flexDirection: 'row', borderRadius: 7, overflow: 'hidden', backgroundColor: c.overlaySoft, marginBottom: 4, marginHorizontal: -2 }}
         >
           <View style={{ width: 4, backgroundColor: quote.bar }} />
-          <View style={{ flexShrink: 1, paddingVertical: 5, paddingHorizontal: 8 }}>
+          <View style={{ flexShrink: 1, flexGrow: 1, paddingVertical: 5, paddingHorizontal: 8 }}>
             <Text numberOfLines={1} style={{ color: quote.bar, fontSize: 12, fontFamily: font.semibold }}>{quote.name}</Text>
             <Text numberOfLines={2} style={{ color: c.textSecondary, fontSize: 13, fontFamily: font.regular }}>{quote.text}</Text>
           </View>
+          {quote.thumb ? <QuoteThumb path={quote.thumb} /> : null}
         </Pressable>
       )}
       {!deleted && message.kind === 'image' && (limited ? (

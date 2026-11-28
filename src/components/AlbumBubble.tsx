@@ -21,7 +21,7 @@ function Tile({ media, w, h, extra, onPress, onLongPress }: { media: MediaRow; w
 }
 
 // Photos sent together show as one album bubble, like WhatsApp.
-export function AlbumBubble({ items, mediaMap, mine, onOpen, onLongPress }: { items: Message[]; mediaMap: Record<string, MediaRow>; mine: boolean; onOpen: (m: Message) => void; onLongPress: (m: Message) => void }) {
+export function AlbumBubble({ items, mediaMap, mine, reactions, onOpen, onLongPress }: { items: Message[]; mediaMap: Record<string, MediaRow>; mine: boolean; reactions?: { emojis: string[]; total: number } | null; onOpen: (m: Message) => void; onLongPress: (m: Message) => void }) {
   const { c } = useTheme();
   const { width } = useWindowDimensions();
   const W = Math.min(300, Math.round(width * 0.72));
@@ -53,8 +53,14 @@ export function AlbumBubble({ items, mediaMap, mine, onOpen, onLongPress }: { it
     );
   }
   return (
-    <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', marginVertical: 2, padding: 3, borderRadius: 13, backgroundColor: mine ? c.bubbleOutgoing : c.bubbleIncoming }}>
+    <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', marginVertical: 2, marginBottom: reactions ? 14 : 2, padding: 3, borderRadius: 13, backgroundColor: mine ? c.bubbleOutgoing : c.bubbleIncoming }}>
       {grid}
+      {reactions ? (
+        <View pointerEvents="none" style={{ position: 'absolute', left: 10, bottom: -12, flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 7, height: 24, borderRadius: 12, backgroundColor: c.surface, borderWidth: 1, borderColor: c.divider }}>
+          <Text style={{ fontSize: 13 }}>{reactions.emojis.join('')}</Text>
+          {reactions.total > 1 ? <Text style={{ color: c.textSecondary, fontSize: 12, fontFamily: font.regular }}>{reactions.total}</Text> : null}
+        </View>
+      ) : null}
       <View pointerEvents="none" style={{ position: 'absolute', right: 10, bottom: 8, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 9, backgroundColor: 'rgba(0,0,0,0.45)' }}>
         <Text style={{ color: '#fff', fontSize: 11, fontFamily: font.regular }}>{timeLabel(last.created_at)}</Text>
       </View>

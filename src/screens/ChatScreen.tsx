@@ -23,6 +23,7 @@ import { WeeChatButton } from '../components/weee/WeeChatButton';
 import { Avatar, IconButton } from '../components/Primitives';
 import { MessageBubble, timeLabel } from '../components/MessageBubble';
 import { AlbumBubble } from '../components/AlbumBubble';
+import { QuoteThumb } from '../components/QuoteThumb';
 import { CallLogRow } from '../components/CallLogRow';
 import { AttachmentSheet, type AttachSource } from '../components/AttachmentSheet';
 import { MediaViewer } from '../components/MediaViewer';
@@ -681,6 +682,8 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
     if (m.kind === 'image') return m.body ? 'Photo: ' + m.body : 'Photo';
     if (m.kind === 'file') return m.body ? 'File: ' + m.body : 'File';
     if (m.kind === 'voice') return 'Voice message';
+    if (m.kind === 'gif') return 'GIF';
+    if (m.kind === 'sticker') return 'Sticker';
     return m.body ?? '';
   }
 
@@ -693,6 +696,25 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
     return { emojis, total: list.length };
   }
 
+  // A small picture for a photo, GIF or sticker that is being replied to. Photos with a view limit show none.
+  function thumbFor(m: Message): string | null {
+    if (m.deleted_at) return null;
+    if (m.kind === 'image' && m.media_id && !m.max_views) return mediaMap[m.media_id]?.storage_path ?? null;
+    if (m.kind === 'gif' || m.kind === 'sticker') return ((m as any).meta?.u as string | undefined) ?? null;
+    return null;
+  }
+
+  function albumReactions(items: Message[]) {
+    const counts = new Map<string, number>();
+    let total = 0;
+    for (const it of items) for (const r of reactionMap.get(it.id) ?? []) {
+      counts.set(r.emoji, (counts.get(r.emoji) ?? 0) + 1);
+      total += 1;
+    }
+    if (!total) return null;
+    return { emojis: Array.from(counts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 3).map((e) => e[0]), total };
+  }
+
   function quoteFor(m: Message) {
     if (!m.reply_to || m.deleted_at) return null;
     const parent = messages.find((x) => x.id === m.reply_to);
@@ -700,11 +722,36 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
       name: !parent ? 'Message' : parent.sender_id === userId ? 'You' : partnerName,
       text: parent ? snippet(parent) : 'Original message not available',
       bar: parent && parent.sender_id === userId ? c.primary : c.attachmentDocument,
+      thumb: parent ? thumbFor(parent) : null,
       onPress: () => {
-        const i = timeline.findIndex((x) => x.id === m.reply_to);
-        if (i >= 0) listRef.current?.scrollToIndex({ index: i, viewPosition: 0.5, animated: true });
+        const p = timeline.find((x) => x.id === m.reply_to);
+        if (p) scrollToClient(p.client_id);
       },
     };
+  }
+
+  // Scrolls to a message and keeps trying until the list has laid it out, so search results and quotes always land.
+  const jumpRef = useRef<{ id: string; tries: number } | null>(null);
+  function attemptJump() {
+    const j = jumpRef.current;
+    if (!j) return;
+    const i = timelineRef.current.findIndex((m) => m.client_id === j.id);
+    if (i < 0) {
+      if (j.tries++ < 8) setTimeout(attemptJump, 200);
+      else jumpRef.current = null;
+      return;
+    }
+    listRef.current?.scrollToIndex({ index: i, viewPosition: 0.5, animated: j.tries === 0 });
+    if (j.tries === 0) {
+      j.tries = 1;
+      setTimeout(() => {
+        if (jumpRef.current === j) jumpRef.current = null;
+      }, 2500);
+    }
+  }
+  function scrollToClient(id: string) {
+    jumpRef.current = { id, tries: 0 };
+    attemptJump();
   }
 
   async function jumpTo(target: Message) {
@@ -730,10 +777,7 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
     }
     setHighlightId(target.client_id);
     setTimeout(() => setHighlightId(null), 2000);
-    setTimeout(() => {
-      const i = timelineRef.current.findIndex((m) => m.client_id === target.client_id);
-      if (i >= 0) listRef.current?.scrollToIndex({ index: i, viewPosition: 0.5, animated: true });
-    }, 160);
+    scrollToClient(target.client_id);
   }
 
   function toggleEmoji() {
@@ -1107,7 +1151,12 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
         keyboardShouldPersistTaps="handled"
         onScrollToIndexFailed={(info) => {
           listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
-          setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.5, animated: true }), 150);
+          if (jumpRef.current && jumpRef.current.tries < 9) {
+            jumpRef.current.tries += 1;
+            setTimeout(attemptJump, 180);
+          } else {
+            setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.5, animated: true }), 150);
+          }
         }}
         contentContainerStyle={{ paddingHorizontal: padH, paddingVertical: space[4] }}
         ListHeaderComponent={partnerTyping ? <TypingDots /> : undefined}
@@ -1160,7 +1209,9 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
                 </View>
               )}
               {albums.head.has(item.client_id) ? (
-                <AlbumBubble items={albums.head.get(item.client_id) as Message[]} mediaMap={mediaMap} mine={mine} onOpen={(m) => openMedia(m)} onLongPress={(m) => { if (!m.deleted_at) setMenuMsg(m); }} />
+                <SwipeToReply enabled onReply={() => startReply((albums.head.get(item.client_id) as Message[])[0])}>
+                  <AlbumBubble items={albums.head.get(item.client_id) as Message[]} mediaMap={mediaMap} mine={mine} reactions={albumReactions(albums.head.get(item.client_id) as Message[])} onOpen={(m) => openMedia(m)} onLongPress={(m) => { if (!m.deleted_at) setMenuMsg(m); }} />
+                </SwipeToReply>
               ) : item.kind === 'call' ? (
                 <CallLogRow message={item} userId={userId} />
               ) : (
@@ -1218,6 +1269,7 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
               <Text numberOfLines={1} style={{ color: c.textSecondary, fontSize: 13, fontFamily: font.regular }}>{snippet(replyTo)}</Text>
             </View>
           </View>
+          {thumbFor(replyTo) ? <QuoteThumb path={thumbFor(replyTo) as string} /> : null}
           <IconButton icon="close" label="Cancel reply" onPress={() => setReplyTo(null)} />
         </View>
       )}

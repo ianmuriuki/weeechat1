@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Alert, Pressable, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Pressable, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ChatScreen from '../../../screens/ChatScreen';
@@ -11,6 +11,7 @@ import { timeLabel } from '../../../components/MessageBubble';
 import { Icon } from '../../../lib/icons';
 import type { ConversationSummary } from '../../../lib/chat';
 import { useInbox } from '../../../lib/inbox';
+import { ActionSheet, type SheetState } from '../../../components/ActionSheet';
 import { useSession } from '../../../lib/session';
 import { supabase } from '../../../lib/supabase';
 import { useTheme } from '../../../hooks/useTheme';
@@ -28,6 +29,7 @@ function ChatList({ userId }: { userId: string }) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { conversations, loading, error, reload: load, typing } = useInbox();
+  const [sheet, setSheet] = useState<SheetState | null>(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'all' | 'unread' | 'groups'>('all');
 
@@ -44,7 +46,7 @@ function ChatList({ userId }: { userId: string }) {
 
   async function togglePin(id: string, pinned: boolean) {
     const { error: err } = await supabase.rpc('set_chat_pin', { p_conversation: id, p_pinned: pinned });
-    if (err) Alert.alert(pinned ? "Couldn't pin" : "Couldn't unpin", /3 chats/.test(err.message) ? 'You can pin up to 3 chats. Unpin one first.' : 'Check your connection and try again.');
+    if (err) setSheet({ title: pinned ? "Couldn't pin" : "Couldn't unpin", message: /3 chats/.test(err.message) ? 'You can pin up to 3 chats. Unpin one first.' : 'Check your connection and try again.', actions: [], cancelLabel: 'OK' });
     else load();
   }
 
@@ -89,6 +91,7 @@ function ChatList({ userId }: { userId: string }) {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.surface, paddingTop: insets.top }}>
+      <ActionSheet sheet={sheet} onClose={() => setSheet(null)} />
       <View style={{ height: 64, paddingHorizontal: space[5], flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <Logo size={28} stroke={c.primary} fill={c.surface} />
@@ -177,7 +180,7 @@ function ChatList({ userId }: { userId: string }) {
                 accessibilityRole="button"
                 accessibilityLabel={'Open chat with ' + name}
                 onPress={() => router.push(('/chat/room?conversationId=' + conversation.id) as never)}
-                onLongPress={() => Alert.alert(name, undefined, [{ text: conversation.pinned_at ? 'Unpin chat' : 'Pin chat', onPress: () => void togglePin(conversation.id, !conversation.pinned_at) }, { text: 'Cancel', style: 'cancel' }])}
+                onLongPress={() => setSheet({ title: name, actions: [{ label: conversation.pinned_at ? 'Unpin chat' : 'Pin chat', icon: 'pin', run: () => void togglePin(conversation.id, !conversation.pinned_at) }] })}
                 style={({ pressed }) => ({ minHeight: 76, paddingVertical: 10, paddingHorizontal: space[5], flexDirection: 'row', alignItems: 'center', gap: space[3], backgroundColor: pressed ? c.hover : 'transparent' })}
               >
                 <Avatar viewable name={name} color={c.avatarIann} path={conversation.kind === 'direct' ? conversation.other?.avatar_path : conversation.avatar_path} />
