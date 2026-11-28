@@ -22,6 +22,7 @@ import { Icon } from '../lib/icons';
 import { WeeChatButton } from '../components/weee/WeeChatButton';
 import { Avatar, IconButton } from '../components/Primitives';
 import { MessageBubble, timeLabel } from '../components/MessageBubble';
+import { AlbumBubble } from '../components/AlbumBubble';
 import { CallLogRow } from '../components/CallLogRow';
 import { AttachmentSheet, type AttachSource } from '../components/AttachmentSheet';
 import { MediaViewer } from '../components/MediaViewer';
@@ -972,6 +973,28 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
   }, [messages, call.history, convId]);
   const timelineRef = useRef<Message[]>([]);
   timelineRef.current = timeline;
+  // Photos sent together (same sender, a couple of minutes apart, no caption) show as one album.
+  const albums = useMemo(() => {
+    const head = new Map<string, Message[]>();
+    const skip = new Set<string>();
+    const ok = (m: Message) => m.kind === 'image' && !!m.media_id && !m.max_views && !m.deleted_at && !m.body && !m.pending && !m.failed && !!mediaMap[m.media_id as string];
+    for (let i = 0; i < timeline.length; i++) {
+      const m = timeline[i];
+      if (skip.has(m.client_id) || !ok(m)) continue;
+      const group = [m];
+      for (let j = i + 1; j < timeline.length && group.length < 10; j++) {
+        const n = timeline[j];
+        const prev = group[group.length - 1];
+        if (!ok(n) || n.sender_id !== m.sender_id || new Date(prev.created_at).getTime() - new Date(n.created_at).getTime() > 120000) break;
+        group.push(n);
+      }
+      if (group.length >= 2) {
+        head.set(m.client_id, group.slice().reverse());
+        for (const x of group.slice(1)) skip.add(x.client_id);
+      }
+    }
+    return { head, skip };
+  }, [timeline, mediaMap]);
   const pinnedMsg = pinnedId ? (messages.find((m) => m.id === pinnedId) ?? (pinnedExtra?.id === pinnedId ? pinnedExtra : null)) : null;
 
   if (loading) {
@@ -1109,6 +1132,7 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
           </Text>
         }
         renderItem={({ item, index }) => {
+          if (albums.skip.has(item.client_id)) return null;
           const older = timeline[index + 1];
           const mine = item.sender_id === userId;
           const newDay = !older || dayKey(older.created_at) !== dayKey(item.created_at);
@@ -1135,7 +1159,9 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
                   <View style={{ flex: 1, height: 1, backgroundColor: c.primary, opacity: 0.45 }} />
                 </View>
               )}
-              {item.kind === 'call' ? (
+              {albums.head.has(item.client_id) ? (
+                <AlbumBubble items={albums.head.get(item.client_id) as Message[]} mediaMap={mediaMap} mine={mine} onOpen={(m) => openMedia(m)} onLongPress={(m) => { if (!m.deleted_at) setMenuMsg(m); }} />
+              ) : item.kind === 'call' ? (
                 <CallLogRow message={item} userId={userId} />
               ) : (
               <SwipeToReply enabled={!item.pending && !item.deleted_at && !item.id.startsWith('local-')} onReply={() => startReply(item)}>
