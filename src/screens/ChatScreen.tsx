@@ -16,6 +16,7 @@ import { useInbox } from '../lib/inbox';
 import { useCall } from '../lib/call';
 import { clearNotifications } from '../lib/push';
 import { enqueueText, flushOutbox, onOutbox, queuedFor, queuedToMessage } from '../lib/outbox';
+import { enqueueMedia, flushMediaOutbox, onMediaOutbox, queuedMediaFor } from '../lib/mediaOutbox';
 import { readCache, writeCache } from '../lib/cache';
 import { getConversationClearedAt } from '../lib/conversationActions';
 import { Icon } from '../lib/icons';
@@ -161,7 +162,9 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
 
   const me = profiles.find((p) => p.id === userId);
   const partner = profiles.find((p) => p.id !== userId);
-  const partnerName = partner?.display_name || 'Chat';
+  // A chat with only yourself in it.
+  const selfChat = !partner && profiles.length === 1 && profiles[0].id === userId;
+  const partnerName = selfChat ? (me?.display_name || 'You') + ' (You)' : partner?.display_name || 'Chat';
 
   const upsert = useCallback((m: Message) => {
     setMessages((prev) => {
@@ -258,10 +261,10 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
         // Open from the phone first, so the chat is there without a connection.
         const [cached, queued] = await Promise.all([
           readCache<{ messages: Message[]; profiles: Profile[] }>('chat.' + id),
-          queuedFor(userId, id),
+          queuedFor(userId, id).then(async (t) => [...t.map(queuedToMessage), ...(await queuedMediaFor(userId, id))]),
         ]);
         if (cancelled) return;
-        const waiting = queued.map(queuedToMessage);
+        const waiting: Message[] = queued;
         const combine = (base: Message[], prev: Message[]) => {
           const map = new Map(base.map((x) => [x.client_id, x] as const));
           for (const x of [...waiting, ...prev]) {
@@ -437,6 +440,23 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
         if (e.conversationId !== convRef.current) return;
         if (e.type === 'failed') markFailed(e.clientId);
         else if (e.message) upsert(e.message);
+        else syncLatest();
+      }),
+    [upsert, syncLatest],
+  );
+
+  // Photos, videos and files that were waiting for a connection.
+  useEffect(
+    () =>
+      onMediaOutbox((e) => {
+        if (e.conversationId !== convRef.current) return;
+        if (e.type === 'failed') {
+          markFailed(e.clientId);
+          return;
+        }
+        requested.current.add(e.media.id);
+        setMediaMap((prev) => ({ ...prev, [e.media.id]: e.media }));
+        if (e.message) upsert({ ...e.message, local: undefined });
         else syncLatest();
       }),
     [upsert, syncLatest],
@@ -631,29 +651,8 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
     });
     scrollToBottom();
     try {
-      const row = await uploadMedia({ conversationId: convId, userId, mediaId, picked });
-      // The small preview frame goes up beside the video so the other phone can show it before downloading.
-      let meta: { tp: string } | undefined;
-      if (kind === 'video' && picked.thumbUri) {
-        try {
-          const tp = convId + '/' + mediaId + '_t.jpg';
-          const up = await supabase.storage.from('chat_media').upload(tp, await readBytes(picked.thumbUri), { contentType: 'image/jpeg', upsert: true });
-          if (!up.error) meta = { tp };
-        } catch {
-          // The video still sends without a preview frame.
-        }
-      }
-      requested.current.add(row.id);
-      setMediaMap((prev) => ({ ...prev, [row.id]: row }));
-      const { data, error: err } = await supabase
-        .from('messages')
-        .upsert(
-          { conversation_id: convId, sender_id: userId, client_id, kind, body: caption || null, media_id: mediaId, max_views: maxViews, ...(meta ? { meta } : {}) },
-          { onConflict: 'sender_id,client_id', ignoreDuplicates: true },
-        )
-        .select(MESSAGE_COLS);
-      if (err) throw err;
-      if (data && data[0]) upsert({ ...(data[0] as Message), local: undefined });
+      await enqueueMedia(userId, picked, { client_id, conversationId: convId, mediaId, kind, caption, maxViews, createdAt: existing?.created_at ?? new Date().toISOString() });
+      void flushMediaOutbox(userId);
     } catch (e: any) {
       markFailed(client_id);
       setError("Couldn't send. " + (e?.message ?? 'Unknown error'));
@@ -1081,7 +1080,7 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
   }
 
   const canSend = editing ? editing.kind !== 'text' || !!text.trim() : !!text.trim();
-  const status = partnerTyping ? 'typing' : partnerOnline ? 'online' : lastSeenLabel(partner?.last_seen_at ?? null);
+  const status = selfChat ? 'Message yourself' : partnerTyping ? 'typing' : partnerOnline ? 'online' : lastSeenLabel(partner?.last_seen_at ?? null);
 
   return (
     <View style={{ flex: 1, backgroundColor: c.chatCanvas, paddingBottom: kb }}>
@@ -1106,7 +1105,7 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
             </View>
           )}
           <Pressable accessibilityRole="button" accessibilityLabel={'Open chat info for ' + partnerName} disabled={!convId} onPress={() => router.push(('/chat/info?conversationId=' + convId) as never)} style={{ flexDirection: 'row', alignItems: 'center', gap: space[3], opacity: convId ? 1 : 0.6 }}>
-            <Avatar name={partnerName} diameter={44} color={c.avatarIann} path={partner?.avatar_path} />
+            <Avatar name={partnerName} diameter={44} color={c.avatarIann} path={selfChat ? me?.avatar_path : partner?.avatar_path} />
             <View style={{ flexShrink: 1 }}>
               <Text numberOfLines={1} style={{ color: c.text, fontSize: 15, fontFamily: font.semibold }}>{partnerName}</Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
@@ -1351,7 +1350,7 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
             if (forcedSel) setForcedSel(null);
           }}
           accessibilityLabel={'Message ' + partnerName}
-          placeholder={'Message ' + partnerName}
+          placeholder={selfChat ? 'Message yourself' : 'Message ' + partnerName}
           placeholderTextColor={c.textSecondary}
           value={text}
           onChangeText={onChangeText}

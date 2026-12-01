@@ -29,9 +29,33 @@ function ChatList({ userId }: { userId: string }) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { conversations, loading, error, reload: load, typing } = useInbox();
+  const { profile } = useSession();
   const [sheet, setSheet] = useState<SheetState | null>(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'all' | 'unread' | 'groups'>('all');
+  // Your own chat, always at the top. The server creates it once and gives back the same one every time.
+  const [selfId, setSelfId] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const storeKey = 'weeez.selfchat.' + userId;
+    let known: string | null = null;
+    AsyncStorage.getItem(storeKey).then((v) => {
+      if (v && alive) {
+        known = v;
+        setSelfId(v);
+      }
+    }).catch(() => {});
+    supabase.rpc('get_self_chat').then(({ data, error: err }) => {
+      if (err || !data || !alive) return;
+      setSelfId(data as string);
+      AsyncStorage.setItem(storeKey, data as string).catch(() => {});
+      if (known !== data) load();
+    }, () => {});
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
 
   function preview(last: ConversationSummary['last']) {
     if (!last) return 'No messages yet';
@@ -87,8 +111,8 @@ function ChatList({ userId }: { userId: string }) {
       const matchesQuery = !text || name.toLowerCase().includes(text) || preview(conversation.last).toLowerCase().includes(text);
       const matchesFilter = filter === 'all' || (filter === 'unread' ? conversation.unread > 0 : conversation.kind === 'group');
       return matchesQuery && matchesFilter;
-    });
-  }, [conversations, filter, query, inactive]);
+    }).sort((a, b) => (a.id === selfId ? -1 : 0) - (b.id === selfId ? -1 : 0));
+  }, [conversations, filter, query, inactive, selfId]);
 
   return (
     <View style={{ flex: 1, backgroundColor: c.surface, paddingTop: insets.top }}>
@@ -172,7 +196,8 @@ function ChatList({ userId }: { userId: string }) {
       ) : (
         <View>
           {visibleConversations.map((conversation) => {
-            const name = conversation.kind === 'direct' ? conversation.other?.display_name ?? 'Chat' : conversation.title ?? 'Group chat';
+            const isSelf = conversation.id === selfId;
+            const name = isSelf ? (profile?.display_name?.trim() || 'You') + ' (You)' : conversation.kind === 'direct' ? conversation.other?.display_name ?? 'Chat' : conversation.title ?? 'Group chat';
             const mine = conversation.last?.sender_id === userId;
             const tick = conversation.last?.read_at ? 'read' : conversation.last?.delivered_at ? 'delivered' : 'sent';
             return (
@@ -184,7 +209,7 @@ function ChatList({ userId }: { userId: string }) {
                 onLongPress={() => setSheet({ title: name, actions: [{ label: conversation.pinned_at ? 'Unpin chat' : 'Pin chat', icon: 'pin', run: () => void togglePin(conversation.id, !conversation.pinned_at) }] })}
                 style={({ pressed }) => ({ minHeight: 76, paddingVertical: 10, paddingHorizontal: space[5], flexDirection: 'row', alignItems: 'center', gap: space[3], backgroundColor: pressed ? c.hover : 'transparent' })}
               >
-                <Avatar viewable name={name} color={c.avatarIann} path={conversation.kind === 'direct' ? conversation.other?.avatar_path : conversation.avatar_path} />
+                <Avatar viewable name={name} color={c.avatarIann} path={isSelf ? profile?.avatar_path : conversation.kind === 'direct' ? conversation.other?.avatar_path : conversation.avatar_path} />
                 <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[2] }}>
                     <View style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>

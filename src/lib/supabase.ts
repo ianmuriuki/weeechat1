@@ -13,14 +13,27 @@ if (!url || !key || url.startsWith('PASTE') || key.startsWith('PASTE')) {
 // Web static rendering runs on a server with no window, so skip storage there.
 const isServer = Platform.OS === 'web' && typeof window === 'undefined';
 
+const NET_TIMEOUT_MS = 12000;
 const friendlyFetch: typeof fetch = async (input, init) => {
+  const target = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
+  // Uploads and downloads can legitimately take long, so only short API calls get a timeout.
+  const long = target.includes('/storage/v1/') || target.includes('/functions/v1/');
+  const ctrl = new AbortController();
+  const timer = long ? null : setTimeout(() => ctrl.abort(), NET_TIMEOUT_MS);
+  const outer = init?.signal;
+  if (outer) {
+    if (outer.aborted) ctrl.abort();
+    else outer.addEventListener('abort', () => ctrl.abort());
+  }
   try {
-    return await fetch(input, init);
+    return await fetch(input, { ...init, signal: ctrl.signal });
   } catch (e) {
-    if (e instanceof Error && e.name === 'AbortError') throw e;
+    if (outer?.aborted) throw e;
     const err = new Error('No internet connection. Connect and try again.');
     err.name = 'OfflineError';
     throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 };
 

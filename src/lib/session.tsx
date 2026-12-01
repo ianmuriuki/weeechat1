@@ -32,9 +32,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return null;
       }
     }
-    supabase.auth
-      .getSession()
-      .then(async ({ data, error }) => {
+    // getSession can wait on the network. Never let it hold the splash screen for more than 4 seconds.
+    const slow = new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000));
+    Promise.race([supabase.auth.getSession(), slow])
+      .then(async (res) => {
+        if (!res) {
+          const s = await saved();
+          if (s) {
+            offlineSession.current = true;
+            setSession(s);
+            setSessionLoading(false);
+            return;
+          }
+          const late = await supabase.auth.getSession();
+          setSession(late.data.session);
+          setSessionLoading(false);
+          return;
+        }
+        const { data, error } = res;
         let s = data.session;
         if (!s && error) {
           s = await saved();
@@ -82,6 +97,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // A failed read is retried, and the last good profile is kept on the phone, so a bad connection
     // never turns an admin into a normal member.
     const storeKey = 'weeez.profile.' + uid;
+    // Show the saved profile at once so the app opens without waiting for the network.
+    let hadCache = false;
+    try {
+      const cachedRaw = await AsyncStorage.getItem(storeKey);
+      if (cachedRaw) {
+        setProfile(JSON.parse(cachedRaw) as OwnProfile);
+        hadCache = true;
+      }
+    } catch {}
     let data: unknown = null;
     let failed = true;
     for (let attempt = 0; attempt < 3 && failed; attempt++) {
@@ -94,6 +118,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
     }
     if (failed) {
+      if (hadCache) return;
       try {
         const saved = await AsyncStorage.getItem(storeKey);
         if (saved) {

@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from './supabase';
 import { MESSAGE_COLS, type Message, type MessageMeta } from './chat';
+import { flushMediaOutbox } from './mediaOutbox';
 
 // Text messages are saved on the phone first and sent when there is a connection. They survive closing the app.
 export type QueuedText = {
@@ -149,6 +150,7 @@ let again = false;
 
 // Sends everything waiting, oldest first. Safe to call often: only one run happens at a time.
 export function flushOutbox(uid: string): Promise<number> {
+  void flushMediaOutbox(uid);
   if (flushing) {
     again = true;
     return flushing;

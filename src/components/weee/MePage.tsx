@@ -248,14 +248,31 @@ export function MePage() {
       <View style={{ flexDirection: 'row', gap: 6, marginTop: 20 }}>
         {days.map((d) => {
           const m = moodLog[d.key];
+          const on = d.key === selDay.key;
           return (
-            <View key={d.key} accessibilityLabel={d.name + (m ? ', ' + m : ', no check in')} style={{ flex: 1, height: 58, borderRadius: 18, alignItems: 'center', justifyContent: 'center', gap: 4, backgroundColor: m ? moodFill(m, isDark) + '40' : w.ink + '0d' }}>
+            <Pressable key={d.key} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={d.name + (m ? ', ' + m : ', no check in') + (d.key === todayKey ? ', today' : '')} onPress={() => setPicked(d.key)} style={{ flex: 1, height: 58, borderRadius: 18, alignItems: 'center', justifyContent: 'center', gap: 4, backgroundColor: m ? moodFill(m, isDark) + '40' : w.ink + '0d', borderWidth: on ? 2 : 0, borderColor: w.ink }}>
               {m ? <MoodFace mood={m} size={26} fill={moodFill(m, isDark)} /> : <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: w.ink + '33' }} />}
               <Text style={{ color: w.ink + '99', fontSize: 10, fontFamily: font.medium }}>{d.name.slice(0, 1)}</Text>
-            </View>
+            </Pressable>
           );
         })}
       </View>
+      {selDay.key < todayKey && (() => {
+        const ci = data.checkins[selDay.key];
+        return (
+          <View accessibilityLabel={'Check in for ' + selDay.d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })} style={{ marginTop: 14, padding: 14, borderRadius: 22, gap: 8, backgroundColor: w.ink + '0d' }}>
+            <Text style={{ color: w.ink + '99', fontSize: 12, fontFamily: font.semibold }}>{selDay.d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: w.ink, fontSize: 14, fontFamily: font.medium }}>{ci ? 'You, ' + MOODS.find((x) => x[0] === ci.mood)![1].toLowerCase() : 'No check in this day'}</Text>
+                {!!ci && <Text style={{ color: w.ink + '99', fontSize: 12, fontFamily: font.regular, marginTop: 2 }}>{'Energy ' + ci.energy}</Text>}
+                {!!ci?.note && <Text selectable style={{ color: w.ink, fontSize: 14, lineHeight: 20, fontFamily: font.regular, marginTop: 6 }}>{ci.note}</Text>}
+              </View>
+              {!!ci && <MoodFace mood={ci.mood} size={32} fill={moodFill(ci.mood, isDark)} />}
+            </View>
+          </View>
+        );
+      })()}
     </Card>
   );
 

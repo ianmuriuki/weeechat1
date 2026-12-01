@@ -55,7 +55,7 @@ export default function ChatInfo() {
       const profiles = await fetchProfiles();
       const members = await supabase.from('conversation_members').select('user_id').eq('conversation_id', conversationId);
       if (members.error) throw members.error;
-      const otherId = members.data?.find((member) => member.user_id !== session?.user.id)?.user_id;
+      const otherId = members.data?.find((member) => member.user_id !== session?.user.id)?.user_id ?? ((conversationData as Conversation).kind === 'direct' ? session?.user.id : undefined);
       const nextPerson = profiles.find((profile) => profile.id === otherId) ?? null;
       const nextMedia = await fetchShared(conversationId);
       setConversation(conversationData as Conversation);
@@ -88,7 +88,8 @@ export default function ChatInfo() {
 
   if (!conversationId) return null;
 
-  const name = conversation?.kind === 'group' ? conversation.title ?? 'Group chat' : person?.display_name ?? 'Chat';
+  const isSelf = conversation?.kind === 'direct' && !!person && person.id === userId;
+  const name = conversation?.kind === 'group' ? conversation.title ?? 'Group chat' : (person?.display_name ?? 'Chat') + (isSelf ? ' (You)' : '');
   const avatarPath = conversation?.kind === 'group' ? conversation.avatar_path : person?.avatar_path;
   const mediaCount = (media?.photos.length ?? 0) + (media?.docs.length ?? 0) + (media?.links.length ?? 0);
   const currentConversationId = conversationId ?? '';
@@ -201,7 +202,7 @@ export default function ChatInfo() {
               {person?.username && <Text style={{ color: c.textSecondary, fontSize: fontSize.body, fontFamily: font.regular }}>{'@' + person.username}</Text>}
               {!!person?.status_text && <Text style={{ color: c.textSecondary, fontSize: fontSize.label, fontFamily: font.regular }}>{person.status_text}</Text>}
             </View>
-            {conversation.kind === 'direct' && (
+            {conversation.kind === 'direct' && !isSelf && (
               <View style={{ marginHorizontal: space[4], marginBottom: space[5], flexDirection: 'row', justifyContent: 'center', gap: space[2] }}>
                 {([
                   ['phone', 'Audio', () => router.replace(('/chat/room?conversationId=' + conversationId + '&call=audio') as never)],
@@ -231,12 +232,12 @@ export default function ChatInfo() {
                 </View>
               )}
             </Pressable>
-            {conversation.kind === 'direct' && <WeeEntry conversationId={conversationId} />}
+            {conversation.kind === 'direct' && !isSelf && <WeeEntry conversationId={conversationId} />}
             {conversation.kind === 'direct' && section('Actions', <>
-              {row('plus', 'Add to group', () => void openGroupActions())}
+              {!isSelf && row('plus', 'Add to group', () => void openGroupActions())}
               {row('trash', 'Clear chat', () => { setActionError(''); setAction('clear'); })}
             </>)}
-            {conversation.kind === 'direct' && section('Contact', <>
+            {conversation.kind === 'direct' && !isSelf && section('Contact', <>
               {row('flag', 'Remove friend', () => { setActionError(''); setAction('confirm-remove'); }, true)}
               {row('lock', 'Block contact', () => { setActionError(''); setAction('confirm-block'); }, true)}
             </>)}
