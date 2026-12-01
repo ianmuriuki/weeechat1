@@ -1,3 +1,5 @@
+// this file contains various SVG components for the Weee app. such as icons, illustrations, and decorative elements.
+
 import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { ART, shade, useWeee } from '../../theme/weee';
 

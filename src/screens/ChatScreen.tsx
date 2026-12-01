@@ -1476,3 +1476,14 @@ export default function ChatScreen({ userId, conversationId, initialAction }: { 
     </View>
   );
 }
+
+// BELOW HERE IS A SUMMARY OF EVERYTHING THAT THIS FILE CONTAINS
+// This file contains the ChatScreen component, which displays a chat interface for the user.
+// The following are all the functions and components defined in this file:
+// - ChatScreen: The main component for displaying the chat interface.
+// - MessageMenu: A menu for managing individual messages.
+// - AttachmentSheet: A sheet for selecting and attaching files.
+// - CameraSheet: A sheet for taking photos with the camera.
+// - SendPreview: A preview of the messages to be sent.
+// - MediaViewer: A viewer for displaying images and other media.
+// - VideoViewer: A viewer for displaying videos.

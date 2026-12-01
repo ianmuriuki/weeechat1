@@ -309,7 +309,7 @@ export default function Settings() {
       <Text style={label}>About</Text>
       <Text style={{ color: c.text, fontSize: fontSize.body, fontFamily: font.semibold }}>Weeez</Text>
       <VersionRow version={Constants.expoConfig?.version ?? '1.0.0'} note={note} />
-      <Text style={note}>Only approved members can open this chat. Messages are protected in transit, and the Supabase project administrator can read them in the database.</Text>
+      <Text style={note}>Only approved members can open this chat. Messages are protected in transit.</Text>
     </ScrollView>
     <StatusBarCover />
     </View>
